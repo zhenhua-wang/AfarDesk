@@ -4,37 +4,59 @@
 
 A fast, lightweight, open-source remote desktop application for Linux, with native support for Wayland and X11.
 
-Scan a QR code once to save a Linux computer on your Android phone. Connect across networks over a direct P2P path without entering an IP address, configuring a VPN or forwarding a port. Linux users can also open a remote graphical desktop through SSH.
+Scan a QR code on Android or exchange a one-time invitation between two Linux computers. Save the computer once and reconnect across networks over a direct P2P path. On Linux, open the remote desktop or launch your system terminal without entering an IP address or an SSH command.
 
 <p align="center">
   <img src="docs/images/linux.png" alt="AfarDesk on Linux with the background service running and a paired phone" width="71%">
   <img src="docs/images/android.png" alt="The same computer saved as Studio-Linux on Android" width="24%">
 </p>
 
-**Development preview** · Linux 0.4.0 · Android 0.7 · [GPL-2.0-or-later](LICENSE)
+**Development preview** · Linux 0.4.0 · Android 0.8 · [GPL-2.0-or-later](LICENSE)
 
-[Quick start](#quick-start) · [Direct connections](#direct-connections) · [Build](#build-from-source) · [Android controls](#android-controls) · [Background service](#background-service) · [SSH](#linux-to-linux-over-ssh) · [Troubleshooting](#troubleshooting)
+[Quick start](#quick-start) · [Computer pairing](#pair-two-linux-computers) · [Direct connections](#direct-connections) · [Build](#build-from-source) · [Android controls](#android-controls) · [Background service](#background-service) · [SSH](#linux-to-linux-over-ssh) · [Troubleshooting](#troubleshooting)
 
 ## Quick start
 
-Start with the [Linux build and Android APK](#build-from-source). The interface currently uses Simplified Chinese. The instructions below include the labels you will see on screen.
+For two Linux computers, go to [computer pairing](#pair-two-linux-computers). For a phone, start with the [Linux build and Android APK](#build-from-source). The interface currently uses Simplified Chinese.
 
-1. **On Linux**, run `./build/afardesk` from the project root. With **自动连接** (Automatic) selected, an unpaired computer displays a QR code. Keep it private. It refreshes every two minutes.
-2. **Choose access before scanning.** Viewing is the default. Turn on **允许远程控制** to allow mouse and keyboard input. Enable **记住共享授权** if you want the desktop to remember the grant.
+1. **On Linux**, run `./build/afardesk` from the project root. The first launch displays a QR code. If you already have saved computers, choose **添加设备 → 添加手机** (Add device → Add phone). Keep the code private. It refreshes every two minutes.
+2. **Choose access before scanning.** Open **共享设置** (Sharing settings) on the phone card. Viewing is the default. Turn on **允许远程控制** for mouse and keyboard input. Enable **记住共享授权** to ask the desktop to remember the grant.
 3. **On Android**, install `android/build/AfarDesk-debug.apk`. Tap **扫码添加电脑** (Add computer), allow camera access and scan the code. On Wayland, select a monitor and approve the system prompt. X11 shares the full X screen.
-4. **For future connections**, click **开启服务** (Start service) or **授权并开启** (Authorize and start) on Linux. Enable **登录时自动启动** to start the service each time you sign in. On the phone, tap **连接** (Connect) under **我的电脑** to reconnect.
+4. **For future connections**, start **远程桌面** (Remote desktop) on Linux and click **授权手机访问** (Authorize phone) if shown. Enable **登录后启动桌面服务** to start it on future graphical logins. On the phone, tap **连接** under **我的电脑**.
 
-One phone can save several computers. Tap **…** on a computer's card to rename or remove it. Each computer accepts one paired phone and one viewer at a time. A saved pairing survives disconnects and restarts. The computer still needs an active graphical login and either a running service or a foreground sharing session.
+One phone can save several computers. Tap **…** on a computer's card to rename or remove it. Each computer accepts one paired phone. A saved pairing survives disconnects and restarts. The phone needs the computer to have an active graphical login and either the remote desktop service or a foreground sharing session.
+
+## Pair two Linux computers
+
+Use the [Linux build](#linux) on both computers. Run `./build/afardesk` as your regular user and open **我的设备** (My devices).
+
+1. **On the host**, start **远程桌面** (Remote desktop), **远程终端** (Remote terminal) or both. Choose **邀请电脑** (Invite computer). Select the permissions you want to grant. Mouse and keyboard control and terminal access each require explicit opt-in. To grant both in one pairing, start both services first.
+2. **On the controller**, choose **添加设备 → 添加电脑** (Add device → Add computer) and paste the invitation shared through a trusted channel. The invitation is single-use and expires after two minutes. Check that both screens show the same six digits, then click **确认授权** on the host.
+3. **Reconnect from the saved card** with **远程桌面** (Remote desktop, F11 for fullscreen) or **打开终端** (Open terminal). Type `exit` to leave the shell. Closing the dashboard leaves the host service running.
+
+<p align="center"><img src="docs/images/computers.png" alt="Saved computers and the permissions granted to other computers" width="760"></p>
+
+**Terminal access grants command execution and file access as your Linux user.** Grant it only to a trusted computer. Both computers need `ssh-keygen`. The controller needs `ssh` and a terminal emulator. The host needs [OpenSSH sshd](https://man.openbsd.org/sshd.8) with support for public-key login as an ordinary user. AfarDesk launches a per-connection server over the direct stream, pins the SSH host key during pairing and keeps keys separate from `~/.ssh`. Leave the system SSH service and TCP port 22 closed if you don't otherwise use them. To choose a terminal, run `TERMINAL=kitty ./build/afardesk` with a single executable name or path.
+
+The terminal unit uses [`NoNewPrivileges=yes`](https://man7.org/linux/man-pages/man5/systemd.exec.5.html). Commands that rely on setuid to elevate privileges, including typical `sudo` installations, will not work in this shell.
+
+**For access before graphical login**, enable **远程终端** and choose **终端开机可用 → 设置** on the host. This enables [systemd lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html) for the **whole user account**. Other user services can start at boot and continue after logout. Stopping the terminal service leaves account lingering unchanged. The network, executable and home directory must be available. An encrypted home may require unlocking first. The desktop still requires a graphical login. Wayland may ask you to select a monitor again without changing the computer pairing.
+
+**Manage access** in **已授权的电脑** on the host. **断开** ends the current connections for that device. The trash icon revokes the grant. Removing a saved computer on the controller deletes its local copy. The host allows one computer desktop and one terminal at a time. Each service can be stopped independently. Stopping either one preserves pairings and leaves the other running.
+
+Use `systemctl --user status afardesk.service afardesk-terminal.service` to check both units. Keep a source build in place while enabled. Without systemd, run `./build/afardesk-host --desktop-service` and/or `./build/afardesk-host --terminal-service` in separate terminals. Press Ctrl+C to stop either process.
 
 ## Direct connections
 
-**仅 P2P 直连** (Direct only) is on by default, including for existing pairings. If either device requires it, AfarDesk waits for a direct IP path before sending credentials, desktop frames or input. If that path fails, the session ends. Some firewalls and NATs prevent a direct connection.
+Paired computers always require a direct IP path. **仅 P2P 直连** (Direct only) is on by default for phones, including existing pairings. If either device requires it, AfarDesk waits for a direct path before sending credentials, desktop frames or input. If that path fails, the session ends. Some firewalls and NATs prevent a direct connection.
 
-- **On Linux**, stop the service or temporary share before changing **仅 P2P 直连**, then start sharing again.
+- **On Linux**, stop remote desktop or temporary sharing before changing **共享设置 → 仅 P2P 直连**, then start sharing again.
 - **On Android**, tap the shield **仅直连** or **允许中继** on the home screen, change the switch and tap **保存**. This setting applies to every saved computer.
 - **During a session**, the Linux dashboard and the Android toolbar show **P2P 直连** (direct) or **中继连接** (relayed). Tap with two fingers or use Back to reveal the toolbar. Turn off direct-only on both devices to allow encrypted relay fallback. A direct path can still be used.
 
 **Upgrading** keeps your pairing. Install the new APK over the existing app with the same signing key. Reopen the Linux dashboard and restart any running host after the session ends. Direct-only requires both updated clients. Keep the saved computer and its data.
+
+**Screen updates** adjust automatically. Compatible viewers reuse the previous image during vertical scrolling, even inside a single window. A still desktop needs fewer capture checks. When much of the screen changes at once, the phone may receive a full JPEG, so fast motion can still use substantial bandwidth. Android 0.8 works with older hosts, and older phones can still connect to an updated host.
 
 ## Build from source
 
@@ -74,7 +96,7 @@ meson compile -C build
 ./build/afardesk
 ```
 
-For subsequent builds, run `meson compile -C build`. Optional installation with `meson install -C build` adds both executables, the desktop launcher and a systemd user unit.
+For subsequent builds, run `meson compile -C build`. Optional installation with `meson install -C build` adds both executables, the desktop launcher and separate systemd user units for remote desktop and remote terminal.
 
 ### Android
 
@@ -112,15 +134,17 @@ This option replaces the computer's clipboard with the **entire text commit** if
 
 ## Background service
 
-The Linux dashboard shows the state of `afardesk.service`. Switching from temporary sharing to the service ends the current session. Reconnect from the phone. You can now close the dashboard. The service waits for authentication before capturing the screen and releases capture when the phone disconnects.
+**远程桌面** (`afardesk.service`) serves the graphical desktop to authorized phones and computers after graphical login. Switching from temporary phone sharing to the service ends the current phone session. Reconnect from the phone. The service only captures the screen after authentication and releases capture on disconnect.
+
+**远程终端** (`afardesk-terminal.service`) only accepts shell connections from authorized computers. Enabling it also starts it on future user logins. Stopping it disables this automatic startup. For access before graphical login, see [computer pairing](#pair-two-linux-computers).
 
 | Linux control | Effect |
 | --- | --- |
 | **临时共享屏幕** | Share while the window is open. Useful when the desktop cannot save permission. |
 | **结束本次共享** | Disconnect the viewer and wait for the next connection. |
 | **停止服务** | Stop accepting connections. Keep the pairing. |
-| **登录时自动启动** | Start the service on future graphical logins. This switch is independent of the current session. |
-| **解除配对** | Revoke the phone's credential. Stop sharing and the service first. |
+| **登录后启动桌面服务** | Start the desktop service on future graphical logins. This switch is independent of the current session. |
+| **解除手机配对** | Use the trash icon on the phone card to revoke its credential. Stop desktop sharing first. |
 
 <details>
 <summary>Manage the service from a terminal</summary>
@@ -132,21 +156,23 @@ systemctl --user enable --now "$PWD/build/afardesk.service"
 systemctl --user status afardesk.service
 ```
 
-For an installed unit, use `systemctl --user enable --now afardesk.service`. To stop the service and turn off login startup, run `systemctl --user disable --now afardesk.service`. To run without systemd, use `./build/afardesk-host --service` in a terminal and press Ctrl+C to stop.
+For an installed unit, use `systemctl --user enable --now afardesk.service`. To stop the service and turn off login startup, run `systemctl --user disable --now afardesk.service`. To run without systemd, use `./build/afardesk-host --desktop-service` in a terminal and press Ctrl+C to stop.
 
 </details>
 
 ## Linux to Linux over SSH
 
-Desktop-to-desktop access requires an SSH connection to the sharing computer. QR pairing and automatic relay discovery are currently available for Android connections only.
+If you already have a working SSH connection, you can share a temporary desktop using the original **SSH 连接** menu. [Paired computers](#pair-two-linux-computers) can skip these steps.
 
 1. Verify the host fingerprint through a trusted channel and configure SSH key or agent authentication. From the viewing computer, check that `ssh -o BatchMode=yes -o StrictHostKeyChecking=yes user@host true` succeeds. An SSH config alias works too.
-2. On the sharing computer, stop the phone service if it is running. Choose **连接方式 → 通过 SSH 共享** and click **开始 SSH 共享**. Share the eight-character session code privately.
+2. On the sharing computer, stop the desktop service if it is running. Choose **共享设置 → 连接方式 → 通过 SSH 共享** and click **开始 SSH 共享**. Share the eight-character session code privately.
 3. On the viewing computer, click **SSH 连接**, enter `user@host` or the alias and the session code, then click **连接**.
 
-The SSH server must allow forwarding to `127.0.0.1:5908`. Keep this VNC port private. The local VNC stream relies on SSH for transport encryption. For a shell, run `ssh user@host` in your system terminal. AfarDesk has no embedded terminal.
+The SSH server for this mode must allow forwarding to `127.0.0.1:5908`. Keep this VNC port private. The local VNC stream relies on SSH for transport encryption.
 
 ## Network and privacy
+
+- **Paired computers** use separate iroh identities and a direct-only stream for the desktop and terminal. Public infrastructure can assist with discovery and [NAT traversal](https://docs.iroh.computer/concepts/nat-traversal). The phone relay setting has no effect on these streams. Keep `$XDG_CONFIG_HOME/afardesk/computers/` (normally `~/.config/afardesk/computers/`) private. Anyone with its secrets may be able to reuse your grants. Shell history and activity on either endpoint may be recorded locally.
 
 - **Automatic** uses [iroh](https://docs.iroh.computer/concepts/endpoints) and encrypted QUIC. The phone verifies the computer's public key from the QR code. Even in direct-only mode, discovery, connection setup and [NAT traversal](https://docs.iroh.computer/concepts/nat-traversal) can use public infrastructure. Discovery publishes the endpoint ID and relay location. [Public relays](https://docs.iroh.computer/concepts/relays) can observe metadata and are intended for development and testing.
 - **Self-hosted relay** uses the [included TCP relay](relay/relay.py) and end-to-end TLS. This transport requires relay permission on both devices. To keep using an existing custom relay, disable direct-only on both devices. For a new pairing, select **自建中继** and enter `host:port`. The [deployment guide in Chinese](relay/README.md#自建服务器部署) covers changing transports, which requires a new pairing.
@@ -180,6 +206,8 @@ CARGO_TARGET_DIR="$PWD/build-net/target" cargo test --manifest-path network/Carg
 ```
 
 The suite uses Python 3, synthetic frames and local connections. GTK checks need `broadwayd`, GStreamer's `videotestsrc` and a free loopback port 5908. Additional checks use `dbus-run-session`, dbus-python, PyGObject, a JDK and libeis when available.
+
+Run `python3 tests/computers.py build/afardesk-host` as a regular user for an optional end-to-end test. It uses temporary identities on the public iroh development network, Xvfb, `setpriv` and a test OpenSSH server restricted to `tty`. Use a user-owned build directory under your home for OpenSSH file permission checks.
 
 The optional [relay-only smoke test](network/src/tests.rs) uses temporary identities. It checks that direct-only opens no application stream and that a mutually allowed relay carries synthetic messages.
 
