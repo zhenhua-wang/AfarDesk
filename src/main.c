@@ -1,0 +1,525 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "desktop.h"
+#include "qr.h"
+#include "pairing.h"
+#include "host-status.h"
+#include "service.h"
+#include <gtk-vnc.h>
+#include <sys/socket.h>
+#include <sys/prctl.h>
+#include <unistd.h>
+
+enum { AUTOMATIC, CUSTOM, SSH };
+typedef enum { SHARE, RESUME_SHARE, AUTHORIZE, RENEW_KEYBOARD } Launch;
+static Desktop ui;
+static ServiceInfo service;
+static ServiceAction action;
+static GtkWidget *viewer, *session_window;
+static GSubprocess *host, *ssh;
+static gboolean mobile, offering, paired, can_restore;
+static gboolean stopping, closing, connected, checked_service, syncing;
+static gboolean handoff, authorizing;
+
+static void toggle_host(void);
+static void start_host(Launch mode);
+static void start_service(void);
+
+static void message(const char *text) {
+    gtk_label_set_text(GTK_LABEL(ui.status), text);
+}
+
+static void parent_watch(gpointer data G_GNUC_UNUSED) {
+    prctl(PR_SET_PDEATHSIG, SIGTERM);
+    if (getppid() == 1) _exit(1);
+}
+
+static gboolean checked(GtkWidget *button) {
+    return gtk_switch_get_active(GTK_SWITCH(button));
+}
+
+static void set_checked(GtkWidget *button, gboolean value) {
+    syncing = TRUE;
+    gtk_switch_set_active(GTK_SWITCH(button), value);
+    syncing = FALSE;
+}
+
+static int route(void) {
+    return gtk_combo_box_get_active(GTK_COMBO_BOX(ui.transport));
+}
+
+static const char *server_address(void) {
+    if (route() == AUTOMATIC) return AUTO_RELAY;
+    return route() == CUSTOM ? gtk_entry_get_text(GTK_ENTRY(ui.relay)) : "";
+}
+
+static void read_pairing(gboolean restore_options) {
+    g_autoptr(GKeyFile) file = pairing_load();
+    paired = g_key_file_has_group(file, "pair");
+    can_restore = pairing_auto(file, server_address());
+    if (restore_options && can_restore) {
+        set_checked(ui.remember, TRUE);
+        set_checked(ui.allow, g_key_file_get_boolean(file, "auto", "control", NULL));
+    }
+}
+
+static const char *host_message(int code) {
+    switch (code) {
+    case HOST_OK: return "共享已结束";
+    case HOST_BUSY: return "另一窗口或后台服务正在使用这部手机。请先停止另一处共享。";
+    case HOST_CONFIG: return "无法读取配对或恢复授权。请检查配置文件，或重新授权。";
+    case HOST_PORTAL: return "无法打开 Wayland 共享门户，请检查桌面的屏幕共享服务。";
+    case HOST_PORTAL_MODES: return "Wayland 没有可用的共享模式，请检查桌面门户后重试。";
+    case HOST_PERMISSION: return "未授权屏幕共享。请重试并选择要共享的显示器。";
+    case HOST_CONTROL: return "无法控制鼠标，请检查系统授权或关闭「允许远程控制」。";
+    case HOST_KEYBOARD: return "系统未授予键盘权限。可继续使用原有的共享授权。";
+    case HOST_CAPTURE: return "无法获取画面，请检查 PipeWire 和 GStreamer。";
+    case HOST_RESOLUTION: return "屏幕分辨率已更改或过高，请重新开启共享。";
+    case HOST_PORT: return "本地端口 5908 正被占用，请先关闭其他共享程序。";
+    case HOST_NETWORK: return "暂时无法连接中继，请检查网络后重试。";
+    case HOST_PAIRING: return "配对未完成，请让手机保持连接并扫描新二维码。";
+    case HOST_NO_RESTORE: return "系统未保存共享授权，仍可使用临时共享。";
+    default: return "共享进程意外退出，请重试。";
+    }
+}
+
+static void render(void) {
+    gboolean running = service.running;
+    gboolean in_call = running && service.connected;
+    gboolean busy = action != SERVICE_CHECK || handoff || authorizing;
+    gboolean editable = !busy && !running && (!host || offering);
+    gboolean qr = gtk_widget_get_visible(ui.qr_image);
+    gboolean ssh_mode = route() == SSH;
+    gboolean available = checked_service && service.available;
+    const char *badge = !checked_service ? "检测中" : !available ? "不可用" : busy ? "处理中" :
+                        running ? "运行中" : service.failed ? "启动失败" : "未启动";
+    const char *note = !checked_service ? "正在查询服务状态…" :
+        !available ? "未检测到 systemd 用户服务，可使用临时共享。" :
+        in_call ? "正在向已配对的手机共享桌面。" :
+        running && service.retrying ? "正在重新连接中继，请检查网络。" :
+        running ? "关闭窗口后，已配对的手机仍可连接。" :
+        !paired ? "完成手机配对后，即可在后台等待连接。" :
+        ssh_mode ? "选择手机连接方式后可开启后台服务。" :
+        !can_restore ? "开启时需要先保存一次共享授权。" :
+        "开启后，手机可直接连接，无须手动共享。";
+    desktop_badge(&ui, badge, running);
+    gtk_label_set_text(GTK_LABEL(ui.service_note), note);
+    gtk_button_set_label(GTK_BUTTON(ui.service_btn), busy ? "处理中…" : running ? "停止服务" :
+                         (paired && !can_restore && !ssh_mode) ? "授权并开启" : "开启服务");
+    gtk_widget_set_sensitive(ui.service_btn, available && !busy && !stopping &&
+        (running || (paired && !ssh_mode && (!host || mobile))));
+    gtk_widget_set_sensitive(ui.refresh, !busy);
+    set_checked(ui.login, action == SERVICE_ENABLE || (action != SERVICE_DISABLE && service.enabled));
+    gtk_widget_set_sensitive(ui.login, available && !busy && (service.enabled || can_restore));
+    gtk_widget_set_tooltip_text(ui.login, can_restore || service.enabled ?
+        "每次登录图形桌面时启动后台服务" : "请先配对手机并保存共享授权");
+
+    gtk_widget_set_visible(ui.invitation, qr);
+    gtk_widget_set_visible(ui.device, !qr);
+    gtk_label_set_text(GTK_LABEL(ui.phone), paired ? "Android 手机" : ssh_mode ? "SSH 共享" : "连接手机");
+    gtk_label_set_text(GTK_LABEL(ui.phone_detail), in_call ?
+                       (checked(ui.allow) ? "已连接 · 可控制" : "已连接 · 仅查看") : paired ? "已配对" :
+                       ssh_mode ? "通过加密隧道连接" : "尚未配对");
+    gtk_widget_set_visible(ui.forget, paired);
+    gtk_widget_set_sensitive(ui.forget, !busy && !host && !running);
+    gtk_widget_set_visible(ui.guide, running && !host && !in_call);
+    gtk_widget_set_visible(ui.share, !running || host || in_call);
+    gtk_widget_set_sensitive(ui.share, !stopping && (!busy || authorizing) && (checked_service || host));
+    gtk_button_set_label(GTK_BUTTON(ui.share), stopping || action == SERVICE_DISCONNECT ? "正在结束…" :
+        in_call ? "结束本次共享" :
+        authorizing ? "取消授权" : offering ? "取消配对" : host ? "停止共享" :
+        !paired && !ssh_mode ? "显示二维码" : ssh_mode ? "开始 SSH 共享" : "临时共享屏幕");
+    gtk_widget_set_sensitive(ui.allow, editable);
+    gtk_widget_set_visible(ui.renew, available && !running && !host && using_wayland() &&
+                           !ssh_mode && can_restore && checked(ui.allow));
+    gtk_widget_set_sensitive(ui.renew, editable);
+    gtk_widget_set_sensitive(ui.remember, editable && !ssh_mode);
+    gtk_widget_set_sensitive(ui.transport, editable);
+    gtk_widget_set_sensitive(ui.relay, editable && !offering);
+    gtk_widget_set_visible(ui.relay, route() == CUSTOM);
+    gtk_widget_set_sensitive(ui.ssh_menu, !busy && (!host || offering));
+    gtk_widget_set_sensitive(ui.connect_btn, !busy && !host);
+}
+
+static void change_route(void) {
+    if (offering && !stopping) toggle_host();
+    read_pairing(FALSE);
+    render();
+}
+
+static void expand_ssh(GtkToggleButton *menu) {
+    if (gtk_toggle_button_get_active(menu) && offering && !stopping) toggle_host();
+}
+
+static void change_remember(void) {
+    if (syncing || host || checked(ui.remember) || !paired) return;
+    if (!pairing_forget(FALSE)) {
+        set_checked(ui.remember, TRUE);
+        message("请先停止后台服务和其他窗口的共享。");
+    }
+    read_pairing(FALSE);
+    render();
+}
+
+static void change_access(void) {
+    if (syncing || host || !checked(ui.remember)) return;
+    if (can_restore) gtk_switch_set_active(GTK_SWITCH(ui.remember), FALSE);
+}
+
+static gboolean confirm(const char *title, const char *detail, const char *accept) {
+    GtkWidget *dialog = gtk_message_dialog_new(GTK_WINDOW(ui.window), GTK_DIALOG_MODAL,
+        GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE, "%s", title);
+    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog), "%s", detail);
+    gtk_dialog_add_buttons(GTK_DIALOG(dialog), "取消", GTK_RESPONSE_CANCEL, accept, GTK_RESPONSE_OK, NULL);
+    int response = gtk_dialog_run(GTK_DIALOG(dialog));
+    gtk_widget_destroy(dialog);
+    return response == GTK_RESPONSE_OK;
+}
+
+static void forget_phone(void) {
+    if (host || service.running || !confirm("解除手机配对？",
+        "这部手机的连接权限会立即失效。下次连接需要重新扫码。", "解除配对")) return;
+    if (pairing_forget(TRUE)) {
+        set_checked(ui.remember, FALSE);
+        set_checked(ui.allow, FALSE);
+        message("已解除配对。点击「显示二维码」添加新手机。");
+    } else message("无法解除配对，请先停止其他窗口的共享。");
+    read_pairing(FALSE);
+    render();
+}
+
+static void request_service(ServiceAction next) {
+    action = next;
+    render();
+    service_request(next);
+}
+
+static void start_service(void) {
+    read_pairing(FALSE);
+    if (!paired || service.running) return;
+    if (can_restore) {
+        request_service(SERVICE_START);
+    } else {
+        set_checked(ui.remember, TRUE);
+        start_host(AUTHORIZE);
+    }
+}
+
+static void renew_keyboard(void) {
+    if (host || service.running || !checked(ui.allow) || !can_restore) return;
+    if (confirm("重新授权鼠标和键盘？",
+                "请在系统窗口中允许已配对的手机使用鼠标和键盘。授权成功后将开启后台服务，无需重新扫码。",
+                "更新并开启")) start_host(RENEW_KEYBOARD);
+}
+
+static void toggle_service(void) {
+    if (service.running) {
+        request_service(SERVICE_STOP);
+        return;
+    }
+    if (!paired || route() == SSH) return;
+    read_pairing(FALSE);
+    if (!can_restore && !confirm("保存授权并开启后台服务？",
+        checked(ui.allow) ? "这部已配对的手机将可以查看桌面、使用鼠标和键盘。关闭窗口后仍可连接。" :
+                            "这部已配对的手机将可以查看桌面。关闭窗口后仍可连接。", "授权并开启")) return;
+    if (host) {
+        handoff = TRUE;
+        toggle_host();
+    } else start_service();
+}
+
+static void change_login(void) {
+    if (syncing || checked(ui.login) == service.enabled) return;
+    request_service(checked(ui.login) ? SERVICE_ENABLE : SERVICE_DISABLE);
+}
+
+static void service_changed(ServiceInfo next, gboolean failed) {
+    gboolean initial = !checked_service;
+    gboolean changed = next.running != service.running || next.failed != service.failed ||
+                       next.connected != service.connected;
+    ServiceAction previous = action;
+    service = next;
+    checked_service = TRUE;
+    action = SERVICE_CHECK;
+    read_pairing(initial || changed);
+    render();
+    if (failed) {
+        message("服务操作失败。请检查 systemd 用户服务及 AfarDesk 服务文件，然后刷新。");
+    } else if (previous == SERVICE_ENABLE || previous == SERVICE_DISABLE) {
+        message(service.enabled ? "以后登录桌面时会自动启动服务。" : "已取消登录自启，当前服务状态不变。");
+    } else if (!host && (initial || changed || previous != SERVICE_CHECK)) {
+        if (service.failed) message(host_message(service.exit_code));
+        else if (service.running && service.connected) message("结束本次共享后，手机仍可重新连接。停止服务会阻止新的连接。");
+        else if (service.running) message("停止服务后可调整共享权限或解除配对。");
+        else if (paired) message("仅已配对的手机可以连接。临时共享会在关闭窗口时结束。");
+        else message("默认仅查看。你可以在配对前开启远程控制。");
+    }
+    // A stopped user service stays stopped when the dashboard opens.
+    if (initial && !host && !service.available && can_restore)
+        start_host(RESUME_SHARE);
+}
+
+static void host_done(GObject *obj, GAsyncResult *result, gpointer data G_GNUC_UNUSED) {
+    GSubprocess *child = G_SUBPROCESS(obj);
+    gboolean exited = g_subprocess_wait_finish(child, result, NULL) && g_subprocess_get_if_exited(child);
+    int code = exited ? g_subprocess_get_exit_status(child) : HOST_FAILED;
+    gboolean granted = authorizing && !stopping && code == HOST_OK;
+    gboolean transfer = handoff;
+    if (stopping) code = HOST_OK;
+    g_clear_object(&host);
+    offering = stopping = handoff = authorizing = FALSE;
+    gtk_image_clear(GTK_IMAGE(ui.qr_image));
+    gtk_widget_hide(ui.qr_image);
+    if (closing) { gtk_main_quit(); return; }
+    read_pairing(FALSE);
+    render();
+    if (transfer) start_service();
+    else if (granted && can_restore) request_service(SERVICE_START);
+    else {
+        message(host_message(granted ? HOST_NO_RESTORE : code));
+        if (code == HOST_BUSY) service_refresh();
+    }
+}
+
+static void mobile_status(const char *event) {
+    if (g_str_has_prefix(event, "afar2|") || g_str_has_prefix(event, "afar3|")) {
+        g_autoptr(GdkPixbuf) image = pairing_image(event);
+        if (!image) {
+            g_subprocess_send_signal(host, SIGTERM);
+            return;
+        }
+        gtk_image_set_from_pixbuf(GTK_IMAGE(ui.qr_image), image);
+        gtk_widget_show(ui.qr_image);
+        message(offering ? "二维码每两分钟更新，请勿转发。" : "二维码两分钟内有效，请勿转发。");
+    } else if (!strcmp(event, "authorize") && offering) {
+        offering = FALSE;
+        gtk_widget_hide(ui.qr_image);
+        gtk_image_clear(GTK_IMAGE(ui.qr_image));
+        message("手机验证通过，正在等待屏幕共享授权…");
+        unsigned char flags = checked(ui.allow) | (checked(ui.remember) << 1);
+        if (!g_output_stream_write_all(g_subprocess_get_stdin_pipe(host), &flags, 1, NULL, NULL, NULL))
+            g_subprocess_send_signal(host, SIGTERM);
+    } else if (!strcmp(event, "no-restore")) {
+        can_restore = FALSE;
+        set_checked(ui.remember, FALSE);
+    } else if (!strcmp(event, "waiting")) {
+        read_pairing(FALSE);
+        message(checked(ui.remember) && !can_restore ? "本次可共享。下次连接需要重新授权。" :
+                "正在共享，等待已配对的手机连接。");
+    } else if (!strcmp(event, "retrying")) {
+        message("正在重新连接中继…");
+    } else if (!strcmp(event, "paired")) {
+        gtk_image_clear(GTK_IMAGE(ui.qr_image));
+        gtk_widget_hide(ui.qr_image);
+        read_pairing(FALSE);
+        message(checked(ui.allow) ? "手机已连接，可以远程控制。" : "手机已连接，仅可查看。");
+    }
+    render();
+}
+
+static void ready(GObject *obj, GAsyncResult *result, gpointer data) {
+    g_autoptr(GSubprocess) source = data;
+    GDataInputStream *stream = G_DATA_INPUT_STREAM(obj);
+    g_autofree char *line = g_data_input_stream_read_line_finish(stream, result, NULL, NULL);
+    if (host != source || !line || stopping) return;
+    if (mobile) {
+        mobile_status(line);
+        g_data_input_stream_read_line_async(stream, G_PRIORITY_DEFAULT, NULL, ready, g_object_ref(host));
+    } else {
+        g_autofree char *text = g_strdup_printf("SSH 共享中  ·  %s  ·  会话码   %s",
+            checked(ui.allow) ? "可控制" : "仅查看", line);
+        message(text);
+    }
+}
+
+static void start_host(Launch mode) {
+    if (service.running || host) return;
+    g_autofree char *self = g_file_read_link("/proc/self/exe", NULL);
+    g_autofree char *dir = g_path_get_dirname(self);
+    g_autofree char *path = g_build_filename(dir, "afardesk-host", NULL);
+    g_autoptr(GSubprocessLauncher) launcher = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE);
+    g_subprocess_launcher_set_child_setup(launcher, parent_watch, NULL, NULL);
+    const char *server = server_address();
+    mobile = route() != SSH;
+    offering = FALSE;
+    const char *args[6] = {path};
+    int n = 1;
+    if (mobile) {
+        if (!valid_relay(server)) {
+            message("请输入中继地址，例如 relay.example.org:8443。");
+            return;
+        }
+        g_autoptr(GKeyFile) file = pairing_load();
+        g_autofree char *saved = g_key_file_get_string(file, "pair", "relay", NULL);
+        if (saved && strcmp(saved, server)) {
+            message("请选择原来的连接方式。更换中继前需要解除配对。");
+            return;
+        }
+        args[n++] = "--relay";
+        args[n++] = server;
+        offering = !saved && route() == AUTOMATIC && mode == SHARE;
+        if (offering) {
+            args[n++] = "--offer";
+            g_subprocess_launcher_set_flags(launcher, G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDIN_PIPE);
+        } else if (mode == AUTHORIZE) args[n++] = "--authorize";
+        else if (mode == RENEW_KEYBOARD) args[n++] = "--authorize-keyboard";
+        else if (mode == RESUME_SHARE) args[n++] = "--resume";
+        else if (checked(ui.remember)) args[n++] = "--remember";
+    } else if (mode != SHARE) return;
+    if (!offering && checked(ui.allow)) args[n++] = "--control";
+    host = g_subprocess_launcher_spawnv(launcher, args, NULL);
+    if (!host) { offering = FALSE; message("无法启动 afardesk-host。"); return; }
+    authorizing = mode == AUTHORIZE || mode == RENEW_KEYBOARD;
+    render();
+    message(offering ? "正在生成配对二维码…" : "正在等待屏幕共享授权…");
+    g_autoptr(GDataInputStream) stream = g_data_input_stream_new(g_subprocess_get_stdout_pipe(host));
+    g_data_input_stream_read_line_async(stream, G_PRIORITY_DEFAULT, NULL, ready, g_object_ref(host));
+    g_subprocess_wait_async(host, NULL, host_done, NULL);
+}
+
+static void toggle_host(void) {
+    if (service.running && service.connected && !host) {
+        request_service(SERVICE_DISCONNECT);
+        return;
+    }
+    if (host) {
+        stopping = TRUE;
+        render();
+        message("正在结束共享…");
+        g_subprocess_send_signal(host, SIGTERM);
+        return;
+    }
+    start_host(SHARE);
+}
+
+static void credentials(VncDisplay *vnc, GValueArray *list, gpointer unused G_GNUC_UNUSED) {
+    if (list->n_values != 1 || g_value_get_enum(list->values) != VNC_DISPLAY_CREDENTIAL_PASSWORD ||
+        vnc_display_set_credential(vnc, VNC_DISPLAY_CREDENTIAL_PASSWORD,
+                                   gtk_entry_get_text(GTK_ENTRY(ui.password))))
+        vnc_display_close(vnc);
+    gtk_entry_set_text(GTK_ENTRY(ui.password), "");
+}
+
+static void disconnected(void) {
+    if (ssh) {
+        g_subprocess_force_exit(ssh);
+        g_clear_object(&ssh);
+    }
+    gtk_entry_set_text(GTK_ENTRY(ui.password), "");
+    gtk_widget_destroy(session_window);
+    session_window = viewer = NULL;
+    gtk_widget_set_sensitive(ui.home, TRUE);
+    gtk_widget_show(ui.window);
+    message(connected ? "连接已结束" : "连接失败，请检查 SSH 主机、密钥和会话码。");
+    connected = FALSE;
+}
+
+static gboolean disconnect_viewer(GtkWidget *widget G_GNUC_UNUSED, GdkEvent *event G_GNUC_UNUSED,
+                                  gpointer data G_GNUC_UNUSED) {
+    vnc_display_close(VNC_DISPLAY(viewer));
+    return TRUE;
+}
+
+static void initialized(void) {
+    connected = TRUE;
+    gtk_widget_grab_focus(viewer);
+    gtk_window_set_title(GTK_WINDOW(session_window), "AfarDesk  ·  已连接");
+}
+
+static void connect_remote(void) {
+    if (host || viewer) return;
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(ui.ssh_menu), FALSE);
+    const char *name = gtk_entry_get_text(GTK_ENTRY(ui.address));
+    if (!g_regex_match_simple("^[a-zA-Z0-9_][a-zA-Z0-9_.@-]*\\z", name, 0, 0) ||
+        strlen(gtk_entry_get_text(GTK_ENTRY(ui.password))) != 8) {
+        message("请输入 SSH 主机和 8 位会话码。");
+        return;
+    }
+    int pair[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair)) {
+        message("无法创建本地连接。");
+        return;
+    }
+    g_autoptr(GSubprocessLauncher) launcher = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_NONE);
+    int output = dup(pair[1]);
+    if (output < 0) {
+        close(pair[0]);
+        close(pair[1]);
+        message("无法建立 SSH 通道。");
+        return;
+    }
+    g_subprocess_launcher_take_stdin_fd(launcher, pair[1]);
+    g_subprocess_launcher_take_stdout_fd(launcher, output);
+    ssh = g_subprocess_launcher_spawn(launcher, NULL, "ssh", "-T", "-oBatchMode=yes",
+        "-oStrictHostKeyChecking=yes", "-oConnectTimeout=10", "-W", "127.0.0.1:5908", "--", name, NULL);
+    if (!ssh) { close(pair[0]); message("无法启动 OpenSSH。"); return; }
+
+    viewer = vnc_display_new();
+    VncDisplay *vnc = VNC_DISPLAY(viewer);
+    vnc_display_set_force_size(vnc, FALSE);
+    vnc_display_set_scaling(vnc, TRUE);
+    vnc_display_set_keep_aspect_ratio(vnc, TRUE);
+    vnc_display_set_pointer_local(vnc, TRUE);
+    g_signal_connect(vnc, "vnc-auth-credential", G_CALLBACK(credentials), NULL);
+    g_signal_connect(vnc, "vnc-initialized", G_CALLBACK(initialized), NULL);
+    g_signal_connect(vnc, "vnc-disconnected", G_CALLBACK(disconnected), NULL);
+    session_window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    gtk_window_set_default_size(GTK_WINDOW(session_window), 960, 600);
+    gtk_window_set_title(GTK_WINDOW(session_window), "AfarDesk  ·  正在连接…");
+    gtk_container_add(GTK_CONTAINER(session_window), viewer);
+    g_signal_connect(session_window, "delete-event", G_CALLBACK(disconnect_viewer), NULL);
+    gtk_widget_set_sensitive(ui.home, FALSE);
+    gtk_widget_hide(ui.window);
+    gtk_widget_show_all(session_window);
+    if (!vnc_display_open_fd_with_hostname(vnc, pair[0], name)) {
+        close(pair[0]);
+        disconnected();
+    }
+}
+
+static gboolean quit_app(void) {
+    if (host) {
+        closing = TRUE;
+        if (!stopping) toggle_host();
+    } else gtk_main_quit();
+    return TRUE;
+}
+
+static gboolean focused(void) {
+    service_refresh();
+    return FALSE;
+}
+
+int main(int argc, char **argv) {
+    gtk_init(&argc, &argv);
+    signal(SIGPIPE, SIG_IGN);
+    ui = desktop_new();
+    g_autoptr(GKeyFile) file = pairing_load();
+    g_autofree char *saved = g_key_file_get_string(file, "pair", "relay", NULL);
+    const char *initial = g_getenv("AFARDESK_RELAY") ?: saved ?: AUTO_RELAY;
+    gtk_combo_box_set_active(GTK_COMBO_BOX(ui.transport), !*initial ? SSH :
+                             !strcmp(initial, AUTO_RELAY) ? AUTOMATIC : CUSTOM);
+    if (route() == CUSTOM) gtk_entry_set_text(GTK_ENTRY(ui.relay), initial);
+    read_pairing(TRUE);
+    g_clear_pointer(&file, g_key_file_unref);
+
+    g_signal_connect(ui.window, "delete-event", G_CALLBACK(quit_app), NULL);
+    g_signal_connect(ui.window, "focus-in-event", G_CALLBACK(focused), NULL);
+    g_signal_connect(ui.refresh, "clicked", G_CALLBACK(service_refresh), NULL);
+    g_signal_connect(ui.service_btn, "clicked", G_CALLBACK(toggle_service), NULL);
+    g_signal_connect(ui.login, "notify::active", G_CALLBACK(change_login), NULL);
+    g_signal_connect(ui.remember, "notify::active", G_CALLBACK(change_remember), NULL);
+    g_signal_connect(ui.transport, "changed", G_CALLBACK(change_route), NULL);
+    g_signal_connect(ui.allow, "notify::active", G_CALLBACK(change_access), NULL);
+    g_signal_connect(ui.renew, "clicked", G_CALLBACK(renew_keyboard), NULL);
+    g_signal_connect(ui.forget, "clicked", G_CALLBACK(forget_phone), NULL);
+    g_signal_connect(ui.share, "clicked", G_CALLBACK(toggle_host), NULL);
+    g_signal_connect(ui.ssh_menu, "toggled", G_CALLBACK(expand_ssh), NULL);
+    g_signal_connect(ui.connect_btn, "clicked", G_CALLBACK(connect_remote), NULL);
+    g_signal_connect_swapped(ui.password, "activate", G_CALLBACK(gtk_button_clicked), ui.connect_btn);
+    render();
+    gtk_widget_show(ui.window);
+    service_watch(service_changed);
+    if (!paired && route() == AUTOMATIC) start_host(SHARE);
+    gtk_main();
+    return 0;
+}

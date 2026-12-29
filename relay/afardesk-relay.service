@@ -1,0 +1,16 @@
+[Unit]
+Description=AfarDesk pairing relay
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/python3 -I /opt/afardesk/relay.py --bind 0.0.0.0 --port 8443
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+Restart=on-failure
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

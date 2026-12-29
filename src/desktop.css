@@ -1,0 +1,75 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+@define-color paper #ffffff;
+@define-color canvas #f4f6fa;
+@define-color ink #17253b;
+@define-color muted #65748c;
+@define-color edge #dfe5ee;
+@define-color accent #305fd8;
+@define-color pale #eaf0ff;
+@define-color positive #067353;
+@define-color mint #e0f7ef;
+@define-color alert #b33747;
+@define-color hover #edf2fb;
+window.afardesk, .desk-popover { font-family: "Inter", "Adwaita Sans", "Noto Sans CJK SC", sans-serif; color: @ink; font-size: 14px; }
+window.afardesk { background: @canvas; }
+.afardesk headerbar {
+  background: @paper; color: @ink; min-height: 56px; padding: 3px 12px 3px 22px;
+  border: none; border-bottom: 1px solid @edge; box-shadow: none; text-shadow: none;
+}
+.afardesk .brand { font-size: 20px; font-weight: 700; letter-spacing: -0.6px; }
+.afardesk .panel, .desk-popover.background {
+  background: @paper; color: @ink; border: 1px solid @edge;
+  border-radius: 18px; box-shadow: 0 2px 5px alpha(#253d71, 0.045);
+}
+.afardesk .landscape {
+  border-radius: 17px 17px 0 0;
+  background-color: #325b9f;
+  background-image: linear-gradient(to bottom, transparent 34%, rgba(6,18,45,0.24) 60%, rgba(4,17,48,0.86) 100%), url("resource:///org/afardesk/horizon.webp");
+  background-position: center; background-size: cover; background-repeat: no-repeat;
+  color: white;
+}
+.afardesk .hostname { font-weight: 700; font-size: 25px; text-shadow: 0 1px 2px alpha(#001743,0.2); }
+.afardesk .system { font-size: 13px; color: #e4eeff; font-weight: 500; }
+.afardesk .heading, .desk-popover .heading { font-size: 17px; font-weight: 700; }
+.afardesk .row-title { font-size: 14px; font-weight: 500; }
+.afardesk .secondary, .desk-popover .secondary { color: @muted; font-size: 13px; }
+.afardesk .desc { color: @muted; font-size: 12px; }
+.afardesk .foot { font-size: 13px; color: @muted; }
+.afardesk .glyph { color: @muted; }
+.afardesk .phone-icon { background: @pale; color: @accent; border-radius: 14px; min-width: 46px; min-height: 46px; }
+.afardesk .badge {
+  font-size: 12px; font-weight: 600; color: @muted; background: @canvas;
+  border-radius: 24px; padding: 4px 10px;
+}
+.afardesk .badge.running { background: @mint; color: @positive; }
+.afardesk .guide { background: @pale; color: @accent; border-radius: 11px; padding: 12px 6px; font-size: 13px; }
+.afardesk separator { background: @edge; min-height: 1px; }
+.afardesk button:not(.titlebutton), .desk-popover button {
+  background: @paper; border: 1px solid @edge; border-radius: 10px; box-shadow: none;
+  min-height: 36px; padding: 1px 13px; font-size: 14px; font-weight: 600; color: @ink;
+  text-shadow: none; -gtk-icon-shadow: none;
+}
+.afardesk button:not(.titlebutton):hover, .desk-popover button:hover { background: @hover; }
+.afardesk button.minor { min-height: 31px; font-size: 13px; padding: 1px 11px; }
+.afardesk button.quiet { background: transparent; border-color: transparent; color: @muted; }
+.afardesk button.icon { min-height: 31px; min-width: 31px; padding: 1px; }
+.afardesk button.blue, .desk-popover button.blue { background: #305fd8; border-color: #305fd8; color: white; }
+.afardesk button.blue:hover, .desk-popover button.blue:hover { background: #254fbf; }
+.afardesk button.blue:active, .desk-popover button.blue:active { background: #1c429f; }
+.afardesk button.stop { color: @alert; }
+.afardesk button.stop:hover { background: alpha(@alert, 0.08); border-color: alpha(@alert,0.22); }
+.afardesk button.aux { background: @pale; color: @accent; border-color: transparent; }
+.afardesk button.aux:hover { background: alpha(@accent, 0.17); }
+.afardesk button:not(.titlebutton):disabled, .desk-popover button:disabled { color: @muted; background: @canvas; opacity: .66; }
+.afardesk switch { min-width: 40px; min-height: 23px; padding: 2px; background: mix(@edge,@muted,0.25); border: none; border-radius: 30px; color: transparent; box-shadow: none; }
+.afardesk switch:checked { background: #305fd8; }
+.afardesk switch slider { min-width: 19px; min-height: 19px; border: none; background: white; border-radius: 50%; box-shadow: 0 1px 3px alpha(#14233a,0.16); }
+.afardesk switch:disabled { opacity: 0.62; }
+.afardesk combobox button.combo { border: none; font-size: 13px; background: transparent; color: @accent; padding: 0 6px; min-height: 32px; }
+.afardesk combobox arrow { color: @muted; }
+.afardesk entry, .desk-popover entry {
+  background: @canvas; color: @ink; min-height: 36px; border: 1px solid @edge;
+  border-radius: 10px; padding: 0 11px; box-shadow: none; font-size: 14px;
+}
+.afardesk entry:focus, .desk-popover entry:focus { border-color: @accent; }
+.afardesk .qr { background-color: white; border: 1px solid @edge; border-radius: 12px; padding: 2px; }

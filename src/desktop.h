@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include <gtk/gtk.h>
+
+typedef struct {
+    GtkWidget *window, *home, *status, *refresh, *ssh_menu;
+    GtkWidget *device, *phone, *phone_detail, *forget, *share, *qr_image, *invitation, *guide;
+    GtkWidget *badge, *service_note, *service_btn, *login;
+    GtkWidget *allow, *renew, *remember, *transport, *relay;
+    GtkWidget *address, *password, *connect_btn;
+} Desktop;
+
+Desktop desktop_new(void);
+void desktop_badge(Desktop *ui, const char *text, gboolean active);

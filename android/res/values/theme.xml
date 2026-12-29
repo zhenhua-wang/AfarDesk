@@ -1,0 +1,22 @@
+<resources>
+    <color name="page">#F5F7FC</color>
+    <color name="tint">#E4ECFF</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="ink">#131E38</color>
+    <color name="muted">#586683</color>
+    <color name="primary">#315DED</color>
+    <color name="accent">#2B54D8</color>
+    <color name="soft">#E1E9FF</color>
+    <color name="danger">#C23B44</color>
+    <color name="logo">#305EF2</color>
+    <style name="AfarTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/page</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

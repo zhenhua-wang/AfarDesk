@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+[Unit]
+Description=AfarDesk desktop access for the paired phone
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+
+[Service]
+Type=exec
+NotifyAccess=main
+ExecStart="@HOST_PATH@" --service
+UMask=0077
+NoNewPrivileges=yes
+# Only retry HOST_NETWORK. Respect revoked access and explicit stops.
+RestartForceExitStatus=12
+RestartSec=10s
+
+[Install]
+WantedBy=graphical-session.target

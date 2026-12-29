@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/org/afardesk">
+    <file>desktop.css</file>
+    <file>dark.css</file>
+    <file>afardesk.svg</file>
+    <file>horizon.webp</file>
+  </gresource>
+</gresources>

@@ -1,0 +1,175 @@
+# AfarDesk
+
+**English** · [简体中文](README.zh-CN.md)
+
+A fast, lightweight, open-source remote desktop application for Linux, with native support for Wayland and X11.
+
+Scan a QR code once to save a Linux computer on your Android phone. Connect again from another network without entering an IP address, configuring a VPN or forwarding a port. Linux users can also open a remote graphical desktop through SSH.
+
+<p align="center">
+  <img src="docs/images/linux.png" alt="AfarDesk on Linux with the background service running and a paired phone" width="71%">
+  <img src="docs/images/android.png" alt="The same computer saved as Studio-Linux on Android" width="24%">
+</p>
+
+**Development preview** · Linux 0.3.0 · Android 0.5 · [GPL-2.0-or-later](LICENSE)
+
+[Quick start](#quick-start) · [Build](#build-from-source) · [Android controls](#android-controls) · [Background service](#background-service) · [SSH](#linux-to-linux-over-ssh) · [Troubleshooting](#troubleshooting)
+
+## Quick start
+
+Start with the [Linux build and Android APK](#build-from-source). The interface currently uses Simplified Chinese. The instructions below include the labels you will see on screen.
+
+1. **On Linux**, run `./build/afardesk` from the project root. With **自动连接** (Automatic) selected, an unpaired computer displays a QR code. Keep it private. It refreshes every two minutes.
+2. **Choose access before scanning.** Viewing is the default. Turn on **允许远程控制** to allow mouse and keyboard input. Enable **记住共享授权** if you want the desktop to remember the grant.
+3. **On Android**, install `android/build/AfarDesk-debug.apk`. Tap **扫码添加电脑** (Add computer), allow camera access and scan the code. On Wayland, select a monitor and approve the system prompt. X11 shares the full X screen.
+4. **For future connections**, click **开启服务** (Start service) or **授权并开启** (Authorize and start) on Linux. Enable **登录时自动启动** to start the service each time you sign in. On the phone, tap **连接** (Connect) under **我的电脑** to reconnect.
+
+One phone can save several computers. Tap **…** on a computer's card to rename or remove it. Each computer accepts one paired phone and one viewer at a time. A saved pairing survives disconnects and restarts. The computer still needs an active graphical login and either a running service or a foreground sharing session.
+
+## Build from source
+
+```sh
+git clone https://github.com/zhenhua-wang/AfarDesk.git
+cd AfarDesk
+```
+
+### Linux
+
+Install a C11 compiler, Rust 1.91 or newer with Cargo, Meson, Ninja and pkg-config. Use [rustup](https://rustup.rs/) if you also plan to build the Android client.
+
+On Arch Linux, install the following packages in addition to Rust.
+
+```sh
+sudo pacman -S --needed base-devel meson ninja pkgconf gtk3 gtk-vnc libvncserver \
+  libportal libei libx11 libxtst libxkbcommon libxkbcommon-x11 qrencode openssl \
+  libjpeg-turbo xxhash gstreamer gst-plugins-base gst-plugins-good \
+  gst-plugin-pipewire pipewire xdg-desktop-portal openssh
+```
+
+<details>
+<summary>Dependencies for other distributions</summary>
+
+Install development files for GTK 3.24, GLib 2.68+, gtk-vnc 2.0 ≥ 1.3, LibVNCServer, libportal ≥ 0.7, libqrencode, GStreamer App and Video, xxHash ≥ 0.8, OpenSSL ≥ 3, libjpeg-turbo ≥ 3, Xlib, X11-XCB, XTest, libxkbcommon and libxkbcommon-x11. The build uses `glib-compile-resources`. GdkPixbuf needs WebP and SVG support.
+
+Install libsystemd development files for live connection status and the button that ends just the current session. Install libei ≥ 1.4 before configuring Meson to use the compositor's input devices when available.
+
+</details>
+
+- **Wayland** needs PipeWire and a desktop-specific portal backend that supports [ScreenCast](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html) for viewing and [RemoteDesktop](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html) for control.
+- **X11** needs GStreamer's `ximagesrc` plugin and XTest for control.
+
+```sh
+meson setup build --buildtype=release
+meson compile -C build
+./build/afardesk
+```
+
+For subsequent builds, run `meson compile -C build`. Optional installation with `meson install -C build` adds both executables, the desktop launcher and a systemd user unit.
+
+### Android
+
+The client runs on Android 8.0 or later. Build on Linux with JDK 21, curl, sha256sum, the Android SDK and an NDK. The [build script](android/build.sh) defaults to `~/Android/Sdk`, platform `android-36.1`, Build Tools `36.0.0` and the newest installed NDK. Override these with `ANDROID_HOME`, `PLATFORM`, `BUILD_TOOLS` and `ANDROID_NDK_HOME`.
+
+```sh
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+./android/build.sh
+```
+
+For just a 64-bit ARM phone, install only the `aarch64-linux-android` target and run `ABIS=arm64-v8a ./android/build.sh`. The script downloads and verifies ZXing Core, then builds `android/build/AfarDesk-debug.apk`.
+
+**Keep your signing key private.** Back up `android/build/debug.keystore` before cleaning the build directory. To [update the app](https://developer.android.com/studio/publish/app-signing) and retain saved computers, install an APK signed with the same key over the existing installation. Use a separate release key for distribution.
+
+## Android controls
+
+The session opens in fullscreen. **Tap with two fingers or press Back** to show the toolbar. Tap **全屏** to hide it again. The keyboard is hidden in view-only sessions.
+
+| Action | Gesture or button |
+| --- | --- |
+| Click or right-click | Tap the desktop or hold for half a second. Remote control must be enabled. |
+| Zoom and pan | Pinch to zoom, then drag with one finger to pan. |
+| Fit, fill or rotate | **适应** shows the whole desktop. **铺满** fills the screen. **横屏** and **竖屏** change orientation. |
+| Type | Tap the remote text field, open the toolbar and tap **键盘**. |
+| Disconnect | Tap **断开** and confirm. Moving the app fully into the background also ends the session. |
+
+**直输** sends text as the phone's input method commits it. **整段** lets you edit locally and send with the blue arrow. Pasted line breaks become spaces. Use **回车** to press Enter. Swipe the shortcut row for Esc, Tab, arrows, Backspace, Delete, Home and End. Closing the keyboard clears unsent text.
+
+The host uses native text input when supported. Otherwise it sends keystrokes and uses Ctrl+Shift+U for characters outside the keyboard layout. Chinese and emoji input in this mode depends on the target application. AfarDesk leaves the desktop clipboard untouched.
+
+## Background service
+
+The Linux dashboard shows the state of `afardesk.service`. Switching from temporary sharing to the service ends the current session. Reconnect from the phone. You can now close the dashboard. The service waits for authentication before capturing the screen and releases capture when the phone disconnects.
+
+| Linux control | Effect |
+| --- | --- |
+| **临时共享屏幕** | Share while the window is open. Useful when the desktop cannot save permission. |
+| **结束本次共享** | Disconnect the viewer and wait for the next connection. |
+| **停止服务** | Stop accepting connections. Keep the pairing. |
+| **登录时自动启动** | Start the service on future graphical logins. This switch is independent of the current session. |
+| **解除配对** | Revoke the phone's credential. Stop sharing and the service first. |
+
+<details>
+<summary>Manage the service from a terminal</summary>
+
+After pairing and saving permission, close any foreground sharing session. To start now and at login from a source build, run the following in the project root. Keep the build directory in place.
+
+```sh
+systemctl --user enable --now "$PWD/build/afardesk.service"
+systemctl --user status afardesk.service
+```
+
+For an installed unit, use `systemctl --user enable --now afardesk.service`. To stop the service and turn off login startup, run `systemctl --user disable --now afardesk.service`. To run without systemd, use `./build/afardesk-host --service` in a terminal and press Ctrl+C to stop.
+
+</details>
+
+## Linux to Linux over SSH
+
+Desktop-to-desktop access requires an SSH connection to the sharing computer. QR pairing and automatic relay discovery are currently available for Android connections only.
+
+1. Verify the host fingerprint through a trusted channel and configure SSH key or agent authentication. From the viewing computer, check that `ssh -o BatchMode=yes -o StrictHostKeyChecking=yes user@host true` succeeds. An SSH config alias works too.
+2. On the sharing computer, stop the phone service if it is running. Choose **连接方式 → 通过 SSH 共享** and click **开始 SSH 共享**. Share the eight-character session code privately.
+3. On the viewing computer, click **SSH 连接**, enter `user@host` or the alias and the session code, then click **连接**.
+
+The SSH server must allow forwarding to `127.0.0.1:5908`. Keep this VNC port private. The local VNC stream relies on SSH for transport encryption. For a shell, run `ssh user@host` in your system terminal. AfarDesk has no embedded terminal.
+
+## Network and privacy
+
+- **Automatic** uses [iroh](https://docs.iroh.computer/concepts/endpoints) and an encrypted QUIC stream. The phone verifies the computer's public key from the QR code. The endpoints try a direct path and can use a relay. Discovery publishes the endpoint ID and relay location. Relays can observe connection metadata. The [public relays](https://docs.iroh.computer/concepts/relays) are intended for development and testing.
+- **Self-hosted relay** uses the [included TCP relay](relay/relay.py) and end-to-end TLS. Select **自建中继** and enter `host:port`. See the [deployment guide in Chinese](relay/README.md#自建服务器部署). Switching an existing pairing to another transport requires revoking it and pairing again.
+- **SSH only** starts with `AFARDESK_RELAY='' ./build/afardesk`. This avoids automatic discovery on launch. To preselect a private relay, set `AFARDESK_RELAY` to its `host:port` instead.
+
+The QR invitation expires independently of the saved credential. Android protects the latter with Android Keystore. Linux stores pairing secrets in `$XDG_CONFIG_HOME/afardesk/phone.ini` (normally `~/.config/afardesk/phone.ini`). Never publish this file or a pairing QR code. If a phone is lost, revoke it on Linux. Removing a computer on Android only deletes the phone's copy.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| The phone cannot reconnect | Make sure the graphical session is logged in and the service is running. Check `systemctl --user status afardesk.service`. A saved pairing alone does not start sharing. |
+| Wayland prompts again after a monitor change | Select the display again. Pairing and screen permission are separate. Restoring control needs a compatible RemoteDesktop v2 backend and libportal with `xdp_portal_create_remote_desktop_session_full`. |
+| Wayland reports no usable sharing modes | Check the desktop portal and PipeWire. See the [portal diagnostics](relay/README.md#wayland-扫码后无法共享). |
+| Mouse works but keyboard access is missing | Update both clients. For a saved mouse-only grant, stop the service, click **更新授权** next to **允许远程控制** and approve the new grant. |
+| The host was rebuilt but the old version is running | End the current session, then run `systemctl --user try-restart afardesk.service` to reload an active service. |
+
+AfarDesk currently shares one screen stream at a fixed resolution. Restart sharing after a resolution change. Audio, file transfer and login-screen access are outside the current preview. Android supports taps and long presses, but not remote mouse dragging or scrolling.
+
+## Development
+
+[Linux client and host](src/) · [Android client](android/) · [Rust transport](network/) · [Optional relay](relay/) · [Tests](tests/)
+
+Run the local checks after building. Reconfigure Meson after the first Android build so it can find the ZXing jar.
+
+```sh
+meson setup --reconfigure build
+meson test -C build --print-errorlogs
+```
+
+The suite uses Python 3, synthetic frames and local connections. GTK checks need `broadwayd`, GStreamer's `videotestsrc` and a free loopback port 5908. Additional checks use `dbus-run-session`, dbus-python, PyGObject, a JDK and libeis when available.
+
+The optional [relay-only smoke test](network/src/tests.rs) sends synthetic messages over the public network using temporary identities.
+
+```sh
+CARGO_TARGET_DIR="$PWD/build-net/target" cargo test --manifest-path network/Cargo.toml --release --locked relay_only -- --ignored
+```
+
+## License
+
+[GNU General Public License v2.0 or later](LICENSE).
