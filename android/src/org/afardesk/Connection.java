@@ -34,7 +34,9 @@ final class Connection implements Closeable {
     private static final byte[] EXTENSIONS = {0, 'E', 'X', 'T', 1};
     private static final int PASTE = 0x08000000, SCROLL = 0x10000000,
             CAPABILITIES = 0x20000000, KEYBOARD = 0x40000000;
-    private boolean firstFrame = true, extensionsPending;
+    private boolean firstFrame = true, extensionsPending, regions;
+    private int sampleStep;
+    private boolean partial;
     private volatile int capabilities;
     private final Socket socket = new Socket();
     private static final int MAX_PENDING = 16;
@@ -44,7 +46,7 @@ final class Connection implements Closeable {
     private boolean closed;
     private DataInputStream input;
     private OutputStream output;
-    private byte[] jpeg = new byte[0];
+    private byte[] payload = new byte[0];
 
     Connection(Automatic link, boolean allowRelay) {
         this.automatic = link;
@@ -195,16 +197,26 @@ final class Connection implements Closeable {
         return enqueue(ByteBuffer.allocate(5 + text.length).put(kind).putInt(text.length).put(text).array());
     }
 
+    // Negotiate once in place of an ordinary poll, after the first full
+    // desktop and any keyboard probes. Older hosts just send another JPEG.
+    void enableRegions(int sample) { sampleStep = sample; }
+
+    private byte[] poll() {
+        if (firstFrame || regions || sampleStep == 0) return POLL;
+        regions = true;
+        return new byte[]{0, 'R', 'O', 'I', (byte)sampleStep};
+    }
+
     // Only the first n bytes are valid. Keep the buffer private to this session.
     int readFrame() throws IOException {
         boolean probe = false;
-        if (writer == null) output.write(POLL);
+        if (writer == null) output.write(poll());
         else synchronized (this) {
             if (closed) throw new IOException("Disconnected");
             // Each input request already earns one frame reply.
             if (pending == 0) {
                 probe = extensionsPending;
-                requests.add(firstFrame ? HELLO : probe ? EXTENSIONS : POLL);
+                requests.add(firstFrame ? HELLO : probe ? EXTENSIONS : poll());
                 pending++;
             }
         }
@@ -215,15 +227,19 @@ final class Connection implements Closeable {
             n &= ~capabilities;
             extensionsPending = firstFrame;
         }
+        partial = n < 0;
+        n &= Integer.MAX_VALUE;
+        if (n > 16*1024*1024 || (partial && (!regions || n < 13)))
+            throw new IOException("Invalid frame header");
         firstFrame = false;
-        if (n < 0 || n > 16*1024*1024) throw new IOException("Invalid frame size");
-        if (n > jpeg.length) jpeg = new byte[(n + 65535) & ~65535];
-        input.readFully(jpeg, 0, n);
+        if (n > payload.length) payload = new byte[(n + 65535) & ~65535];
+        input.readFully(payload, 0, n);
         if (writer != null) synchronized (this) { pending--; }
         return n;
     }
 
-    byte[] jpeg() { return jpeg; }
+    byte[] payload() { return payload; }
+    boolean partial() { return partial; }
 
     public void close() {
         synchronized (this) {

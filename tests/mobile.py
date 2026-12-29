@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import patch
+import ctypes
 import os
 import shutil
 import subprocess
@@ -38,6 +40,25 @@ with tempfile.TemporaryDirectory() as tmp:
     def phone(case, profile=saved):
         subprocess.run(['java', '-Djava.awt.headless=true', '-cp', f'{tmp}:{jar}',
                         'org.afardesk.Phone', png, case, profile], check=True, timeout=12)
+
+    def check_update(env, mode):
+        # Change one small rectangle on the private X server after the first JPEG.
+        with process('java', '-Djava.awt.headless=true', '-cp', f'{tmp}:{jar}',
+                     'org.afardesk.Phone', png, 'resume', saved, mode) as viewer:
+            assert viewer.stdout.readline().strip() == 'paint'
+            x = ctypes.CDLL('libX11.so.6')
+            x.XOpenDisplay.restype = ctypes.c_void_p
+            with patch.dict(os.environ, env):
+                display = ctypes.c_void_p(x.XOpenDisplay(env['DISPLAY'].encode()))
+            assert display
+            try:
+                window = x.XDefaultRootWindow(display)
+                x.XSetWindowBackground(display, window, 0x0000ff if mode == 'regions' else 0x00ffff)
+                x.XClearArea(display, window, 80, 40, 24, 16, 0)
+                x.XSync(display, 0)
+                assert viewer.wait(timeout=8) == 0
+            finally:
+                x.XCloseDisplay(display)
 
     service = [sys.argv[1], '--service']
 
@@ -115,6 +136,11 @@ with tempfile.TemporaryDirectory() as tmp:
                         assert host.stdout.readline().strip() == 'relay'
                         assert host.stdout.readline().strip() == 'waiting'
                         assert maps.read_text().count('/SYSV') == baseline, 'Leaked X11 frame'
+                    for mode in ('regions', 'legacy'):
+                        check_update(env, mode)
+                        assert host.stdout.readline().strip() == 'relay'
+                        assert host.stdout.readline().strip() == 'waiting'
+                        assert maps.read_text().count('/SYSV') == baseline
                 # The desktop service must also resume the original phone
                 # credential. No computer invitation or terminal is needed.
                 with process(sys.argv[1], '--desktop-service', env=env) as desktop:

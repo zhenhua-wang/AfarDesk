@@ -22,7 +22,14 @@ public final class TouchTest {
             boolean scroll = Boolean.parseBoolean(args[1]);
             boolean control = link.open("saved3|1|" + key + "|" + key, null);
             if (link.route() != Connection.DIRECT) throw new AssertionError("Direct path not reported");
-            if (link.readFrame() != 1 || link.jpeg()[0] != 42) throw new AssertionError("First frame");
+            if (args.length > 3) {
+                try {
+                    link.readFrame();
+                    throw new AssertionError("Accepted invalid first frame");
+                } catch (IOException expected) { return; }
+            }
+            if (link.readFrame() != 1 || link.payload()[0] != 42) throw new AssertionError("First frame");
+            link.enableRegions(2);
             if (link.scroll(.5f, .5f, true)) throw new AssertionError("Scroll before negotiation");
             if (flags != 0 && link.readFrame() != 0) throw new AssertionError("Probe reply");
             if (link.scrollAvailable() != scroll) throw new AssertionError("Scroll support");
@@ -33,6 +40,9 @@ public final class TouchTest {
                 throw new AssertionError("Input without keyboard permission");
             if (!control) {
                 if (link.tap(.5f, .5f, false)) throw new AssertionError("View-only input");
+                if (link.readFrame() != 13 || !link.partial() || link.payload()[12] != 43)
+                    throw new AssertionError("Missing view-only patch");
+                if (link.readFrame() != 1 || link.partial()) throw new AssertionError("Full refresh");
                 return;
             }
             if (link.text("") || link.text("a".repeat(1025)) || link.text("hello\n") || link.text("a\u2028b"))
@@ -47,10 +57,11 @@ public final class TouchTest {
                 throw new AssertionError("Scroll blocked behind video");
             if (keyboard && (!link.text("Hi 中文🙂") || !link.text("abc") || !link.key(28)))
                 throw new AssertionError("Keyboard blocked behind video");
-            if (blocked.get() != 1 || link.jpeg()[0] != 43) throw new AssertionError("Incomplete frame");
+            if (blocked.get() != (scroll ? 13 : 1) || link.partial() != scroll ||
+                    link.payload()[scroll ? 12 : 0] != 43) throw new AssertionError("Incomplete frame");
             for (int i = 0; i < 2 + (keyboard ? 3 : 0) + (scroll ? 2 : 0); ++i)
                 if (link.readFrame() != 0) throw new AssertionError("Input replies");
-            if (link.readFrame() != 1 || link.jpeg()[0] != 44) throw new AssertionError("Polling stalled");
+            if (link.readFrame() != 1 || link.payload()[0] != 44) throw new AssertionError("Polling stalled");
             link.close();
             if (link.tap(.2f, .2f, false) || link.scroll(.2f, .2f, true) || link.key(28) || link.text("a"))
                 throw new AssertionError("Input after disconnect");

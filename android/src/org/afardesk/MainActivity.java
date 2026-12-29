@@ -170,7 +170,7 @@ public class MainActivity extends Activity {
             boolean control = c.open(credential, hosts::save);
             String id = Hosts.idOf(credential);
             result = "连接已结束";
-            BitmapFactory.Options opts = new BitmapFactory.Options();
+            FrameDecoder decoder = new FrameDecoder();
             int previousRoute = -1;
             while (true) {
                 int size = c.readFrame();
@@ -183,8 +183,7 @@ public class MainActivity extends Activity {
                     });
                 }
                 if (size == 0) continue;
-                Bitmap bmp = decodeFrame(c.jpeg(), size, opts);
-                if (bmp == null) break;
+                if (!decoder.decode(c, size)) break;
                 CountDownLatch shown = new CountDownLatch(1);
                 runOnUiThread(() -> {
                     if (session == link) {
@@ -192,7 +191,7 @@ public class MainActivity extends Activity {
                             hosts.connected(id);
                             show(new DesktopView(ui, hosts.name(id), control ? link : null, pairing, route));
                         }
-                        ((DesktopView) page).present(bmp);
+                        ((DesktopView) page).present(decoder.compose());
                     }
                     shown.countDown();
                 });
@@ -210,17 +209,6 @@ public class MainActivity extends Activity {
                 else if (pairing && page instanceof HomeView) ((HomeView) page).refresh();
             });
         }
-    }
-
-    private static Bitmap decodeFrame(byte[] jpeg, int size, BitmapFactory.Options opts) {
-        opts.inJustDecodeBounds = true;
-        opts.inSampleSize = 1;
-        BitmapFactory.decodeByteArray(jpeg, 0, size, opts);
-        long pixels = (long) opts.outWidth * opts.outHeight;
-        if (opts.outWidth <= 0 || opts.outHeight <= 0 || pixels > 16777216) return null;
-        opts.inJustDecodeBounds = false;
-        while (pixels / (opts.inSampleSize * opts.inSampleSize) > 3000000) opts.inSampleSize *= 2;
-        return BitmapFactory.decodeByteArray(jpeg, 0, size, opts);
     }
 
     private void back() {

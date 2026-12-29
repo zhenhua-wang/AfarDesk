@@ -3,11 +3,34 @@ package org.afardesk;
 
 import java.awt.image.BufferedImage;
 import java.io.*;
+import java.nio.ByteBuffer;
 import java.nio.file.*;
 import javax.imageio.ImageIO;
 import javax.net.ssl.SSLException;
 
 public class Phone {
+    private static void changedFrame(Connection link, boolean regions) throws Exception {
+        System.out.println("paint");
+        int length;
+        do length = link.readFrame(); while (length == 0);
+        if (link.partial() != regions) throw new AssertionError("Unnegotiated frame format");
+        int x = 0, y = 0, offset = 0;
+        if (regions) {
+            ByteBuffer data = ByteBuffer.wrap(link.payload(), 0, length);
+            if (data.getShort() != 0 || data.getShort() != 1) throw new AssertionError("Expected one patch");
+            x = data.getShort();
+            y = data.getShort();
+            length = data.getInt();
+            offset = data.position();
+            if (length != data.remaining()) throw new AssertionError("Patch length");
+        }
+        BufferedImage image = ImageIO.read(new ByteArrayInputStream(link.payload(), offset, length));
+        if (image.getWidth() != (regions ? 64 : 320) || image.getHeight() != (regions ? 32 : 240))
+            throw new AssertionError("Unexpected JPEG dimensions");
+        int rgb = image.getRGB(92 - x, 48 - y);
+        if (((rgb >> 16) & 255) > 50 || (rgb & 255) < 200) throw new AssertionError("Incorrect patch pixels");
+    }
+
     static String scan(String[] args) throws Exception {
         BufferedImage qr = ImageIO.read(new File(args[0]));
         int w = qr.getWidth(), h = qr.getHeight();
@@ -71,10 +94,12 @@ public class Phone {
                     if (length != 0) throw new AssertionError("Redundant frame");
                     continue;
                 }
-                BufferedImage frame = ImageIO.read(new ByteArrayInputStream(link.jpeg(), 0, length));
+                BufferedImage frame = ImageIO.read(new ByteArrayInputStream(link.payload(), 0, length));
                 if (frame.getWidth() != 320 || frame.getHeight() != 240 ||
                     ((frame.getRGB(20,20)>>16)&255) < 230) throw new AssertionError("Bad frame");
+                if (args.length > 3 && args[3].equals("regions")) link.enableRegions(1);
             }
+            if (args.length > 3) changedFrame(link, args[3].equals("regions"));
         }
     }
 }
