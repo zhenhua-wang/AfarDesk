@@ -46,6 +46,7 @@ endif
 xkb = dependency('xkbcommon')
 host_deps += [xkb, dependency('x11-xcb'), dependency('xkbcommon-x11')]
 input_sources = ['src/keyboard.c', 'src/wayland-input.c']
+computer_protocol = ['src/computers.c', 'src/pc-protocol.c']
 host = executable('afardesk-host', 'src/host.c', 'src/mobile.c', 'src/pairing.c', 'src/x11-paste.c', input_sources,
   c_args: host_args + ei_args,
   link_with: net, link_args: host_link_args, dependencies: host_deps + [gtk], install: true)
@@ -82,6 +83,8 @@ endif
 permissions = executable('permission-test', 'tests/permissions.c', 'src/pairing.c',
   dependencies: dependency('glib-2.0', version: '>=2.68'))
 test('sharing-permissions', permissions)
+test('computer-permissions', executable('computer-test', 'tests/computers.c', computer_protocol,
+  dependencies: dependency('gio-2.0')))
 test('relay', find_program('python3'), args: ['-B', files('tests/test_relay.py')], timeout: 10)
 test('pointer-mapping', executable('pointer-test', 'tests/pointer.c', dependencies: dependency('glib-2.0')))
 eis = dependency('libeis-1.0', version: '>=1.4', required: false)
