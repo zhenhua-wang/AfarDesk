@@ -556,7 +556,10 @@ static void begin_capture(void) {
         }
         if (relay && control && !authorize_only) init_xkeyboard();
         if (paste) paste = x11_paste_init();
-        if (!authorize_only) capture("ximagesrc show-pointer=true ! video/x-raw,framerate=25/1");
+        if (!authorize_only) {
+            g_autofree char *source = x11_source(display);
+            capture(source);
+        }
     }
 }
 
