@@ -47,7 +47,7 @@ xkb = dependency('xkbcommon')
 host_deps += [xkb, dependency('x11-xcb'), dependency('xkbcommon-x11')]
 input_sources = ['src/keyboard.c', 'src/wayland-input.c']
 computer_protocol = ['src/computers.c', 'src/pc-protocol.c']
-computer_sources = computer_protocol + ['src/pc-client.c', 'src/pc-server.c']
+computer_sources = computer_protocol + ['src/pc-client.c', 'src/pc-server.c', 'src/pc-ssh.c']
 host = executable('afardesk-host', 'src/host.c', 'src/mobile.c', 'src/pairing.c', 'src/x11-paste.c', input_sources,
   computer_sources,
   c_args: host_args + ei_args,
@@ -56,11 +56,13 @@ install_data('afardesk.desktop', install_dir: get_option('datadir') / 'applicati
 install_data('src/afardesk.svg', install_dir: get_option('datadir') / 'icons/hicolor/scalable/apps')
 
 # The build-tree unit can be linked by systemctl --user without installing as root.
-configure_file(input: 'afardesk.service.in', output: 'afardesk.service',
-  configuration: {'HOST_PATH': host.full_path().replace('%', '%%')})
-installed_unit = configure_file(input: 'afardesk.service.in', output: 'afardesk-installed.service',
-  configuration: {'HOST_PATH': (get_option('prefix') / get_option('bindir') / 'afardesk-host').replace('%', '%%')})
-install_data(installed_unit, rename: 'afardesk.service', install_dir: 'lib/systemd/user')
+foreach name : ['afardesk', 'afardesk-terminal']
+  configure_file(input: name + '.service.in', output: name + '.service',
+    configuration: {'HOST_PATH': host.full_path().replace('%', '%%')})
+  installed_unit = configure_file(input: name + '.service.in', output: name + '-installed.service',
+    configuration: {'HOST_PATH': (get_option('prefix') / get_option('bindir') / 'afardesk-host').replace('%', '%%')})
+  install_data(installed_unit, rename: name + '.service', install_dir: 'lib/systemd/user')
+endforeach
 
 if find_program('broadwayd', required: false).found()
   probe = executable('viewer-test', 'tests/viewer.c', 'src/desktop.c', 'src/service.c',

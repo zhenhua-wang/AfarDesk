@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+[Unit]
+Description=AfarDesk remote terminal
+
+[Service]
+Type=exec
+NotifyAccess=main
+ExecStart="@HOST_PATH@" --terminal-service
+UMask=0077
+NoNewPrivileges=yes
+Restart=on-failure
+RestartPreventExitStatus=3 4
+RestartSec=10s
+
+[Install]
+WantedBy=default.target

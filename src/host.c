@@ -608,7 +608,7 @@ static gboolean parse_options(int argc, char **argv) {
 
 int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);
-    if (argc > 1 && (!strcmp(argv[1], "--desktop-service") ||
+    if (argc > 1 && (!strcmp(argv[1], "--desktop-service") || !strcmp(argv[1], "--terminal-service") ||
         (g_str_has_prefix(argv[1], "--pc-") && strcmp(argv[1], "--pc-desktop"))))
         return pc_command(argc, argv);
     if (argc == 3 && !strcmp(argv[1], "--pc-desktop")) {

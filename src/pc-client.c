@@ -51,9 +51,18 @@ static char *hex_id(const guint8 bytes[PC_KEY]) {
 
 static gboolean save_remote(const PcTicket *ticket, const PcGrant *reply) {
     if (reply->access != ticket->access || reply->name[PC_NAME-1] || !pc_name_valid(reply->name)) return FALSE;
-    if (memcmp(reply->desktop, ticket->endpoint, PC_KEY)) return FALSE;
+    const guint8 *origin = ticket->access & PC_VIEW ? reply->desktop : reply->terminal;
+    if (memcmp(origin, ticket->endpoint, PC_KEY)) return FALSE;
+    // The desktop identity names the saved computer even for terminal-only grants.
     g_autofree char *id = hex_id(reply->desktop);
     g_autoptr(GKeyFile) remote = g_key_file_new();
+    if (reply->access & PC_TERMINAL) {
+        if (reply->user[PC_NAME-1] || !pc_name_valid(reply->user) || reply->user[0] == '-' ||
+            !pc_write_key(PC_REMOTE, id, reply->ssh)) return FALSE;
+        g_key_file_set_string(remote, "device", "user", reply->user);
+        g_autofree char *shell = hex_id(reply->terminal);
+        g_key_file_set_string(remote, "device", "terminal", shell);
+    }
     g_autofree char *token = g_base64_encode(reply->token, PC_KEY);
     g_key_file_set_string(remote, "device", "token", token);
     g_key_file_set_string(remote, "device", "name", reply->name);
@@ -68,7 +77,7 @@ static int pair(void) {
     if (!fgets(line, sizeof line, stdin) || !pc_parse_code(g_strchomp(line), &ticket)) return 2;
     PcRequest request = {.action = 'P'};
     g_strlcpy(request.name, pc_name_valid(g_get_host_name()) ? g_get_host_name() : "Linux", PC_NAME);
-    if (ticket.access & PC_TERMINAL) return 2;
+    if ((ticket.access & PC_TERMINAL) && !pc_ssh_key(FALSE, request.ssh)) return 3;
     int fd;
     g_autoptr(AfarDial) peer = dial(&ticket, &request, &fd);
     if (!peer) return 4;
@@ -149,8 +158,11 @@ int pc_command(int argc, char **argv) {
         return 1;
     }
     if (argc == 2 && !strcmp(argv[1], "--desktop-service")) return pc_serve(PC_VIEW);
+    if (argc == 2 && !strcmp(argv[1], "--terminal-service")) return pc_serve(PC_TERMINAL);
     if (argc == 2 && !strcmp(argv[1], "--pc-pair")) return pair();
     if (argc != 3 || !pc_id_valid(argv[2])) return 2;
     if (!strcmp(argv[1], "--pc-view")) return connect_pc(argv[2], 'D');
+    if (!strcmp(argv[1], "--pc-ssh")) return connect_pc(argv[2], 'T');
+    if (!strcmp(argv[1], "--pc-terminal")) return pc_ssh(argv[2]);
     return 2;
 }

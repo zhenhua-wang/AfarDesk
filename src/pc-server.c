@@ -104,7 +104,7 @@ static gboolean start_session(int fd, PcRequest *req) {
     if (!allowed) return FALSE;
     unsigned access = g_key_file_get_integer(allowed, "device", "access", NULL);
     if (!(access & role)) return FALSE;
-    s->child = start_desktop(fd, id);
+    s->child = role == PC_VIEW ? start_desktop(fd, id) : pc_start_shell(fd, id);
     if (!s->child) return FALSE;
     g_strlcpy(s->id, id, sizeof s->id);
     s->fd = fd;
@@ -149,7 +149,8 @@ static gboolean pairing_reply(int fd, GIOCondition condition G_GNUC_UNUSED, gpoi
 static gboolean pair_request(int fd, PcRequest *req) {
     if (!offer || offer->remote >= 0 || g_get_monotonic_time() >= offer->deadline ||
         CRYPTO_memcmp(offer->ticket.secret, req->secret, PC_KEY) ||
-        req->name[PC_NAME-1] || !pc_name_valid(req->name)) return FALSE;
+        req->name[PC_NAME-1] || !pc_name_valid(req->name) ||
+        ((offer->ticket.access & PC_TERMINAL) && !pc_ssh_key_valid(req->ssh))) return FALSE;
     guint32 number;
     if (!random_bytes(&number, sizeof number)) return FALSE;
     char check[7];
@@ -169,6 +170,10 @@ static gboolean approve(void) {
     grant->access = offer->ticket.access;
     g_strlcpy(grant->name, pc_name_valid(g_get_host_name()) ? g_get_host_name() : "Linux", PC_NAME);
     g_autofree char *id = g_compute_checksum_for_data(G_CHECKSUM_SHA256, grant->token, PC_KEY);
+    if (grant->access & PC_TERMINAL) {
+        g_strlcpy(grant->user, g_get_user_name(), PC_NAME);
+        if (!pc_write_key(PC_GUEST, id, offer->request.ssh)) return FALSE;
+    }
     g_autoptr(GKeyFile) guest = g_key_file_new();
     g_key_file_set_string(guest, "device", "name", offer->request.name);
     g_key_file_set_integer(guest, "device", "access", grant->access);
@@ -224,13 +229,30 @@ static gboolean issue_ticket(void) {
 }
 
 static gboolean new_offer(int fd, int mask) {
-    if (offer || !pc_access_valid(mask) || (mask & PC_TERMINAL)) return FALSE;
+    if (offer || !pc_access_valid(mask) || role != ((mask & PC_VIEW) ? PC_VIEW : PC_TERMINAL)) return FALSE;
     g_autofree Invitation *inv = g_new0(Invitation, 1);
     inv->fd = fd;
     inv->remote = -1;
     inv->ticket.access = mask;
+    if ((mask & PC_TERMINAL) && (!pc_name_valid(g_get_user_name()) ||
+        !pc_ssh_key(TRUE, inv->grant.ssh))) {
+        pc_send(fd, "ssh-missing");
+        return FALSE;
+    }
     if (!random_bytes(inv->ticket.secret, PC_KEY) || !ensure_network()) return FALSE;
-    memcpy(inv->grant.desktop, public_id, PC_KEY);
+    guint8 key[PC_KEY];
+    if (role == PC_VIEW) {
+        memcpy(inv->grant.desktop, public_id, PC_KEY);
+        if (mask & PC_TERMINAL) {
+            if (!identity(PC_TERMINAL, key)) return FALSE;
+            afarnet_public(key, inv->grant.terminal);
+        }
+    } else {
+        memcpy(inv->grant.terminal, public_id, PC_KEY);
+        if (!identity(PC_VIEW, key)) return FALSE;
+        afarnet_public(key, inv->grant.desktop);
+    }
+    OPENSSL_cleanse(key, sizeof key);
     offer = g_steal_pointer(&inv);
     offer->watch = g_unix_fd_add(fd, G_IO_IN | G_IO_HUP | G_IO_ERR, invitation_input, NULL);
     if (hint >= 0 && !issue_ticket()) finish_offer("cancelled");
