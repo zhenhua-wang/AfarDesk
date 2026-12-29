@@ -15,6 +15,9 @@ use tokio::{io, net::UnixStream as AsyncSocket, runtime::Builder, time::timeout}
 // authenticated by QUIC, before either side can send a credential or a frame.
 const DIRECT: &[u8] = b"afardesk/1/direct";
 const AUTOMATIC: &[u8] = b"afardesk/1";
+// A computer endpoint speaks a different application protocol and never
+// negotiates relay forwarding, even if it is enabled for a paired phone.
+const COMPUTER: &[u8] = b"afardesk/pc/1/direct";
 const PATH_TIMEOUT: Duration = Duration::from_secs(10);
 
 // Local interface only. Keep in sync with afarnet.h and Connection.java.
@@ -61,7 +64,7 @@ struct Session {
 impl Session {
     async fn prepare(conn: Connection, allow_relay: bool) -> Option<Self> {
         let pinned = match conn.alpn() {
-            DIRECT => {
+            DIRECT | COMPUTER => {
                 let mut paths = conn.paths_stream();
                 let path = timeout(
                     PATH_TIMEOUT,
@@ -77,7 +80,7 @@ impl Session {
         let (tx, rx) = if conn.side().is_client() {
             conn.open_bi().await.ok()?
         } else {
-            // The phone opens the stream by sending its credential.
+            // The controller opens the stream with its request.
             timeout(Duration::from_secs(12), conn.accept_bi())
                 .await
                 .ok()?
@@ -134,7 +137,7 @@ mod desktop {
     use super::*;
     use iroh::SecretKey;
     use std::{
-        os::fd::{IntoRawFd, RawFd},
+        os::fd::{AsRawFd, IntoRawFd, RawFd},
         ptr,
         sync::{
             Arc, Mutex,
@@ -158,6 +161,25 @@ mod desktop {
         id: &mut [u8; 32],
         allow_relay: bool,
     ) -> *mut Host {
+        open(key, id, protocols(allow_relay), allow_relay)
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn afarnet_computers(key: &[u8; 32], id: &mut [u8; 32]) -> *mut Host {
+        open(key, id, vec![COMPUTER.to_vec()], false)
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn afarnet_public(key: &[u8; 32], id: &mut [u8; 32]) {
+        *id = *SecretKey::from_bytes(key).public().as_bytes();
+    }
+
+    fn open(
+        key: &[u8; 32],
+        id: &mut [u8; 32],
+        alpns: Vec<Vec<u8>>,
+        allow_relay: bool,
+    ) -> *mut Host {
         let Ok(runtime) = Builder::new_multi_thread()
             .worker_threads(1)
             .enable_all()
@@ -167,7 +189,7 @@ mod desktop {
         };
         let builder = Endpoint::builder(presets::N0)
             .secret_key(SecretKey::from_bytes(key))
-            .alpns(protocols(allow_relay));
+            .alpns(alpns);
         let Ok(endpoint) = runtime.block_on(builder.bind()) else {
             return ptr::null_mut();
         };
@@ -179,6 +201,40 @@ mod desktop {
             stop: Notify::new(),
             runtime,
         }))
+    }
+
+    pub struct Dial {
+        local: UnixStream,
+        worker: std::thread::JoinHandle<()>,
+    }
+
+    // As on Android, the first local byte only arrives after the direct path
+    // has been pinned. No application data is sent during discovery.
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn afarnet_dial_pc(id: &[u8; 32], hint: i32, fd: &mut RawFd) -> *mut Dial {
+        let Ok((local, remote)) = UnixStream::pair() else {
+            return ptr::null_mut();
+        };
+        let id = *id;
+        let Ok(worker) = std::thread::Builder::new()
+            .name("pc-direct".into())
+            .spawn(move || {
+                client::run(id, hint, remote, COMPUTER, false, |_| {});
+            })
+        else {
+            return ptr::null_mut();
+        };
+        *fd = local.as_raw_fd();
+        Box::into_raw(Box::new(Dial { local, worker }))
+    }
+
+    // Drop the borrowed socket and let QUIC notify the host before this
+    // short-lived proxy exits. Otherwise an immediate reconnect can see "busy".
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn afarnet_hangup(raw: *mut Dial) {
+        let Dial { local, worker } = *unsafe { Box::from_raw(raw) };
+        drop(local);
+        let _ = worker.join();
     }
 
     #[unsafe(no_mangle)]
@@ -260,8 +316,7 @@ mod desktop {
     }
 }
 
-#[cfg(any(target_os = "android", test))]
-mod phone {
+mod client {
     use super::*;
     use iroh::{EndpointAddr, EndpointId, address_lookup::PkarrResolver, endpoint::ConnectOptions};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -269,13 +324,14 @@ mod phone {
     pub(super) async fn connect(
         ep: &Endpoint,
         addr: EndpointAddr,
+        protocol: &'static [u8],
         allow_relay: bool,
     ) -> Option<Connection> {
         let mut options = ConnectOptions::new();
-        if allow_relay {
+        if protocol == DIRECT && allow_relay {
             options = options.with_additional_alpns(vec![AUTOMATIC.to_vec()]);
         }
-        ep.connect_with_opts(addr, DIRECT, options)
+        ep.connect_with_opts(addr, protocol, options)
             .await
             .ok()?
             .await
@@ -286,6 +342,7 @@ mod phone {
         id: [u8; 32],
         hint: i32,
         socket: UnixStream,
+        protocol: &'static [u8],
         allow_relay: bool,
         mut report: impl FnMut(Route),
     ) {
@@ -316,17 +373,17 @@ mod phone {
                     .bind()
                     .await
                     .ok()?;
-                let conn = connect(&ep, addr, allow_relay).await?;
+                let conn = connect(&ep, addr, protocol, allow_relay).await?;
                 Some((ep, conn))
             };
-            // Java waits for a local ready byte before sending the credential.
+            // Clients wait for a local ready byte before sending credentials.
             // Closing the app socket during dialing cancels the connection immediately.
             let result = tokio::select! {
                 _ = socket.read_u8() => return,
                 result = timeout(Duration::from_secs(16), dial) => result,
             };
             if let Ok(Some((ep, conn))) = result {
-                let strict = conn.alpn() == DIRECT;
+                let strict = conn.alpn() != AUTOMATIC;
                 let session = tokio::select! {
                     _ = socket.read_u8() => return,
                     result = Session::prepare(conn, allow_relay) => result,
@@ -391,7 +448,7 @@ mod android {
         }
         // The current-thread runtime keeps the local JNI reference and JNIEnv
         // on the calling Java thread. No per-frame JNI calls or global listener.
-        phone::run(id, hint, socket, allow_relay == 1, |route| unsafe {
+        client::run(id, hint, socket, DIRECT, allow_relay == 1, |route| unsafe {
             (**env).SetIntField.unwrap()(env, link, field, route as jint);
         });
     }

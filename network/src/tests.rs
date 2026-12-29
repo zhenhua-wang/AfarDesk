@@ -26,7 +26,9 @@ async fn stricter_peer_wins() {
             session
         };
         let phone = async {
-            let conn = phone::connect(&client, addr, phone_relay).await.unwrap();
+            let conn = client::connect(&client, addr, DIRECT, phone_relay)
+                .await
+                .unwrap();
             let mut session = Session::prepare(conn, phone_relay).await.unwrap();
             assert_eq!(session.pinned.is_some(), strict);
             session.tx.write_all(b"ping").await.unwrap();
@@ -71,7 +73,11 @@ async fn strict_peers_reject_legacy_fallback() {
         };
         let phone = async {
             if old_host {
-                assert!(phone::connect(&client, addr, false).await.is_none());
+                assert!(
+                    client::connect(&client, addr, DIRECT, false)
+                        .await
+                        .is_none()
+                );
             } else {
                 assert!(client.connect(addr, AUTOMATIC).await.is_err());
             }
@@ -92,7 +98,7 @@ async fn strict_peers_reject_legacy_fallback() {
 async fn relay_only() {
     let host = Endpoint::builder(presets::N0)
         .clear_ip_transports()
-        .alpns(desktop::protocols(true))
+        .alpns(vec![AUTOMATIC.to_vec(), DIRECT.to_vec(), COMPUTER.to_vec()])
         .bind()
         .await
         .unwrap();
@@ -110,34 +116,36 @@ async fn relay_only() {
     // The QUIC handshake and NAT traversal can use the relay. No ready byte,
     // application stream or credential may follow when there is no direct path.
     let peer = *host.id().as_bytes();
-    let (app, native) = UnixStream::pair().unwrap();
-    app.set_nonblocking(true).unwrap();
-    let mut app = AsyncSocket::from_std(app).unwrap();
-    let task = std::thread::spawn(move || {
-        let mut last = Route::Checking;
-        phone::run(peer, hint, native, false, |r| last = r);
-        last
-    });
-    timeout(Duration::from_secs(32), async {
-        let conn = host.accept().await.unwrap().await.unwrap();
-        assert_eq!(conn.alpn(), DIRECT);
-        let mut paths = conn.paths_stream();
-        let relay = paths
-            .wait_any(|p| p.is_relay() && p.is_selected())
-            .await
-            .unwrap();
-        assert_eq!(route(&conn.paths(), Some(relay.id())), Route::NoDirect);
-        assert!(app.read_u8().await.is_err());
-        assert!(conn.accept_bi().await.is_err());
-        assert_eq!(
-            tokio::task::spawn_blocking(move || task.join().unwrap())
+    for protocol in [DIRECT, COMPUTER] {
+        let (app, native) = UnixStream::pair().unwrap();
+        app.set_nonblocking(true).unwrap();
+        let mut app = AsyncSocket::from_std(app).unwrap();
+        let task = std::thread::spawn(move || {
+            let mut last = Route::Checking;
+            client::run(peer, hint, native, protocol, false, |r| last = r);
+            last
+        });
+        timeout(Duration::from_secs(32), async {
+            let conn = host.accept().await.unwrap().await.unwrap();
+            assert_eq!(conn.alpn(), protocol);
+            let mut paths = conn.paths_stream();
+            let relay = paths
+                .wait_any(|p| p.is_relay() && p.is_selected())
                 .await
-                .unwrap(),
-            Route::NoDirect
-        );
-    })
-    .await
-    .expect("strict client did not close a relay-only connection");
+                .unwrap();
+            assert_eq!(route(&conn.paths(), Some(relay.id())), Route::NoDirect);
+            assert!(app.read_u8().await.is_err());
+            assert!(conn.accept_bi().await.is_err());
+            assert_eq!(
+                tokio::task::spawn_blocking(move || task.join().unwrap())
+                    .await
+                    .unwrap(),
+                Route::NoDirect
+            );
+        })
+        .await
+        .expect("strict client did not close a relay-only connection");
+    }
 
     // A saved phone must still connect if the host switches to another relay.
     // Use a fresh endpoint on every attempt so no cached path can mask failure.
@@ -148,7 +156,9 @@ async fn relay_only() {
         let mut app = AsyncSocket::from_std(app).unwrap();
         let task = std::thread::spawn(move || {
             let mut saw_relay = false;
-            phone::run(peer, hint, native, true, |r| saw_relay |= r == Route::Relay);
+            client::run(peer, hint, native, DIRECT, true, |r| {
+                saw_relay |= r == Route::Relay
+            });
             assert!(saw_relay);
         });
         let exchange = async {
@@ -175,4 +185,51 @@ async fn relay_only() {
             .unwrap();
     }
     host.close().await;
+}
+
+#[tokio::test]
+async fn computers_require_their_own_direct_protocol() {
+    let host = Endpoint::builder(presets::Minimal)
+        .alpns(vec![COMPUTER.to_vec()])
+        .bind()
+        .await
+        .unwrap();
+    let viewer = Endpoint::bind(presets::Minimal).await.unwrap();
+    let addr = iroh::EndpointAddr::new(host.id())
+        .with_ip_addr(([127, 0, 0, 1], host.bound_sockets()[0].port()).into());
+    let server = async {
+        assert!(host.accept().await.unwrap().await.is_err());
+        let conn = host.accept().await.unwrap().await.unwrap();
+        assert_eq!(conn.alpn(), COMPUTER);
+        let mut stream = Session::prepare(conn, false).await.unwrap();
+        assert!(stream.pinned.is_some());
+        let mut data = [0; 3];
+        stream.rx.read_exact(&mut data).await.unwrap();
+        assert_eq!(&data, b"RFB");
+        stream.tx.write_all(b"SSH").await.unwrap();
+        stream
+    };
+    let controller = async {
+        assert!(
+            client::connect(&viewer, addr.clone(), DIRECT, true)
+                .await
+                .is_none()
+        );
+        let conn = client::connect(&viewer, addr, COMPUTER, false)
+            .await
+            .unwrap();
+        let mut stream = Session::prepare(conn, false).await.unwrap();
+        assert!(stream.pinned.is_some());
+        stream.tx.write_all(b"RFB").await.unwrap();
+        let mut data = [0; 3];
+        stream.rx.read_exact(&mut data).await.unwrap();
+        assert_eq!(&data, b"SSH");
+    };
+    timeout(Duration::from_secs(8), async {
+        tokio::join!(server, controller)
+    })
+    .await
+    .unwrap();
+    host.close().await;
+    viewer.close().await;
 }
