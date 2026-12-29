@@ -348,6 +348,8 @@ static void stream_frames(BIO *channel, int fd, AfarNet *net) {
     // X11 stops reading the screen entirely while the phone is disconnected.
     if (capture.pipeline) gst_element_set_state(capture.pipeline, GST_STATE_PLAYING);
     gboolean allow_input = FALSE;
+    const gint64 idle_interval = G_TIME_SPAN_SECOND / 10;
+    gint64 reply_due = 0;
     int last_route = -1;
     while (stream.pending || receive_request(&stream, allow_input)) {
         // Polls continue even on a static screen. Only publish changes, and
@@ -360,12 +362,12 @@ static void stream_frames(BIO *channel, int fd, AfarNet *net) {
                 report(route == AFAR_DIRECT ? "direct" : route == AFAR_RELAY ? "relay" : "paired");
             }
         }
-        stream.pending--;
         guint32 flags = stream.announce;
         stream.announce = 0;
         gint64 delay = stream.next_frame - g_get_monotonic_time();
-        if (stream.pending || (delay > 0 && stream_ready(&stream, G_IO_IN, (delay + 999) / 1000))) {
+        if (stream.pending > 1 || (delay > 0 && stream_ready(&stream, G_IO_IN, (delay + 999) / 1000))) {
             // Preserve one response per request without sending a stale JPEG.
+            stream.pending--;
             guint32 empty = GUINT32_TO_BE(flags);
             if (!write_bytes(channel, &empty, sizeof empty)) break;
             continue;
@@ -380,11 +382,19 @@ static void stream_frames(BIO *channel, int fd, AfarNet *net) {
         }
         int length = sample ? encode(&frame, sample, stream.sample_step) : 0;
         if (length < 0) break;
+        capture_rate(&stream.rate, capture.pipeline, start, length > 0);
+        // A late capture should not cost another network round trip. Keep
+        // this poll pending briefly. Any input wakes stream_ready above.
+        if (!length && !flags && !stream.rate.idle && start < reply_due) {
+            stream.next_frame = MIN(reply_due, start + 10000);
+            continue;
+        }
+        stream.pending--;
+        reply_due = start + idle_interval;
+        stream.next_frame = stream.rate.idle ? reply_due :
+            start + (!length || start < stream.interactive_until ? 20000 : 50000);
         gboolean partial = length && frame.patches->len;
         guint32 size = GUINT32_TO_BE((guint32)length | flags | (partial ? 0x80000000u : 0));
-        capture_rate(&stream.rate, capture.pipeline, start, length > 0);
-        stream.next_frame = start + (start < stream.interactive_until ? 20000 :
-                                     stream.rate.idle ? 100000 : length ? 50000 : 80000);
         if (!write_bytes(channel, &size, sizeof size) ||
             !send_frame(&stream, partial ? frame.patches->data : frame.jpeg, length, allow_input)) break;
         allow_input = capture.tap != NULL;
