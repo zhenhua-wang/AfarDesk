@@ -49,7 +49,7 @@ final class DesktopView extends FrameLayout {
         status.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
         title.addView(status);
         header.addView(title, Ui.grow());
-        TextView end = ui.button("断开", 0xffffb4b5, 0xff40252f, v -> disconnect());
+        TextView end = ui.button(ui.str(R.string.disconnect_short), 0xffffb4b5, 0xff40252f, v -> disconnect());
         end.setTextSize(14);
         end.setMinHeight(ui.dp(46));
         ui.withIcon(end, R.drawable.ic_power, 17, 6, false);
@@ -62,11 +62,11 @@ final class DesktopView extends FrameLayout {
         toolbar = ui.row();
         toolbar.setBackgroundColor(BAR);
         toolbar.setPadding(ui.dp(6), ui.dp(2), ui.dp(6), ui.dp(2));
-        fit = tool("铺满", R.drawable.ic_fill, v -> screen.toggleFit());
-        rotate = tool("横屏", R.drawable.ic_rotate, v -> rotate());
-        if (control) tool("键盘", R.drawable.ic_keyboard, v -> openKeyboard());
-        tool("手势", R.drawable.ic_gesture, v -> gestures());
-        tool("全屏", R.drawable.ic_fullscreen, v -> toggle());
+        fit = tool(R.string.fill, R.drawable.ic_fill, v -> screen.toggleFit());
+        rotate = tool(R.string.landscape, R.drawable.ic_rotate, v -> rotate());
+        if (control) tool(R.string.keyboard, R.drawable.ic_keyboard, v -> openKeyboard());
+        tool(R.string.gestures, R.drawable.ic_gesture, v -> gestures());
+        tool(R.string.fullscreen, R.drawable.ic_fullscreen, v -> toggle());
         stage.addView(toolbar);
 
         hint = ui.button("", WHITE, 0xe6222c41, v -> toggle());
@@ -79,28 +79,28 @@ final class DesktopView extends FrameLayout {
         header.setVisibility(GONE);
         toolbar.setVisibility(GONE);
         route(route);
-        hint.setText((paired ? "已保存电脑 · " : "") + routeName(route) + "  ·  双指轻点显示工具栏");
+        hint.setText(ui.app.getString(paired ? R.string.saved_hint : R.string.viewer_hint, routeName(route)));
     }
 
-    private static String routeName(int route) {
-        if (route == Connection.DIRECT) return "P2P 直连";
-        if (route == Connection.RELAY) return "中继连接";
-        return "正在确认路径";
+    private String routeName(int route) {
+        if (route == Connection.DIRECT) return ui.str(R.string.direct);
+        if (route == Connection.RELAY) return ui.str(R.string.relayed);
+        return ui.str(R.string.checking_route);
     }
 
     void route(int route) {
         if (currentRoute == route || route == Connection.NO_DIRECT) return;
         currentRoute = route;
         String name = routeName(route);
-        status.setText(name + (control ? " · 可控制" : " · 仅查看"));
+        status.setText(ui.app.getString(control ? R.string.status_control : R.string.status_view, name));
         status.setTextColor(route == Connection.DIRECT ? 0xff85edc8 :
                 route == Connection.RELAY ? 0xffffd28a : 0xffa9bbd3);
-        status.setContentDescription(status.getText() + "，端到端加密");
+        status.setContentDescription(ui.app.getString(R.string.secure_description, status.getText()));
         ui.withIcon(status, R.drawable.ic_lock, 13, 4, false);
         if (full) {
             removeCallbacks(fade);
             hint.animate().cancel();
-            hint.setText(name + "  ·  端到端加密");
+            hint.setText(ui.app.getString(R.string.secure_route, name));
             hint.setAlpha(1);
             hint.setVisibility(VISIBLE);
             postDelayed(fade, 3500);
@@ -112,8 +112,10 @@ final class DesktopView extends FrameLayout {
             hint.animate().alpha(0).setDuration(200).withEndAction(() -> hint.setVisibility(GONE));
     }
 
-    private TextView tool(String name, int id, OnClickListener click) {
-        TextView tool = ui.text(name, 12, LABEL, false);
+    private TextView tool(int name, int id, OnClickListener click) {
+        TextView tool = ui.text(ui.str(name), 12, LABEL, false);
+        tool.setMaxLines(1);
+        tool.setAutoSizeTextTypeUniformWithConfiguration(10, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
         tool.setGravity(Gravity.CENTER);
         tool.setMinHeight(ui.dp(58));
         tool.setPadding(0, ui.dp(8), 0, ui.dp(8));
@@ -142,13 +144,13 @@ final class DesktopView extends FrameLayout {
 
     private void updateScale() {
         boolean fitted = screen.fitted();
-        fit.setText(fitted ? "铺满" : "适应");
+        fit.setText(fitted ? R.string.fill : R.string.fit);
         fit.setCompoundDrawables(null, ui.glyph(fitted ? R.drawable.ic_fill : R.drawable.ic_fit,
                 LABEL, 21), null, null);
     }
 
     @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
-        rotate.setText(w > h ? "竖屏" : "横屏");
+        rotate.setText(w > h ? R.string.portrait : R.string.landscape);
     }
 
     private void rotate() {
@@ -178,9 +180,9 @@ final class DesktopView extends FrameLayout {
 
     private void openKeyboard() {
         if (!link.keyboardAvailable()) {
-            LinearLayout sheet = ui.sheet(link.legacyHost() ? "需要更新电脑端" : "电脑尚未授权键盘");
-            sheet.addView(ui.text(link.legacyHost() ? "请更新电脑端 AfarDesk 并重启服务，再重新连接。" :
-                    "在电脑端停止服务，点「允许远程控制」旁的「更新授权」，允许使用键盘后重新连接。无需重新扫码。",
+            boolean legacy = link.legacyHost();
+            LinearLayout sheet = ui.sheet(ui.str(legacy ? R.string.update_needed : R.string.keyboard_denied));
+            sheet.addView(ui.text(ui.str(legacy ? R.string.update_help : R.string.keyboard_help),
                     15, ui.muted, false));
             return;
         }
@@ -208,22 +210,22 @@ final class DesktopView extends FrameLayout {
     }
 
     private void gestures() {
-        LinearLayout sheet = ui.sheet("操作手势");
-        ui.tip(sheet, R.drawable.ic_fullscreen, "切换全屏", "双指轻点画面。全屏时按返回键也能打开工具栏。");
-        ui.tip(sheet, R.drawable.ic_fill, "缩放与平移", "双指捏合缩放，放大后单指拖动。点「适应」可看完整桌面。");
-        ui.tip(sheet, R.drawable.ic_gesture, control ? "控制电脑" : "当前仅查看",
-                control ? "轻点是鼠标左键，长按半秒是右键。" : "轻点可切换工具栏。要控制电脑，请先在电脑端允许远程控制。");
-        if (control) ui.tip(sheet, R.drawable.ic_shrink, "滚动页面", link.scrollAvailable() ?
-                "适应模式下单指上下滑动。放大或铺满后，双指同时上下滑动。" :
-                "当前连接不支持滚轮，请更新电脑端并重启服务。");
-        if (control) ui.tip(sheet, R.drawable.ic_keyboard, "键盘输入",
-                "先点电脑上的输入框，再打开「键盘」。直输会发送确认的文字，切到整段可先编辑再发送。");
+        LinearLayout sheet = ui.sheet(ui.str(R.string.gestures_title));
+        ui.tip(sheet, R.drawable.ic_fullscreen, R.string.toggle_fullscreen, R.string.fullscreen_help);
+        ui.tip(sheet, R.drawable.ic_fill, R.string.zoom_pan, R.string.zoom_help);
+        ui.tip(sheet, R.drawable.ic_gesture, control ? R.string.control_computer : R.string.view_only,
+                control ? R.string.control_help : R.string.view_help);
+        if (control) {
+            ui.tip(sheet, R.drawable.ic_shrink, R.string.scrolling,
+                    link.scrollAvailable() ? R.string.scroll_help : R.string.scroll_unavailable);
+            ui.tip(sheet, R.drawable.ic_keyboard, R.string.typing, R.string.typing_help);
+        }
     }
 
     private void disconnect() {
-        LinearLayout sheet = ui.sheet("断开连接？");
-        sheet.addView(ui.text("这台电脑会保留在列表里，之后可以再次连接。", 15, ui.muted, false));
+        LinearLayout sheet = ui.sheet(ui.str(R.string.disconnect_title));
+        sheet.addView(ui.text(ui.str(R.string.disconnect_info), 15, ui.muted, false));
         ui.gap(sheet, 22);
-        sheet.addView(ui.button("断开连接", WHITE, 0xffc03846, v -> ui.app.home(null)));
+        sheet.addView(ui.button(ui.str(R.string.disconnect), WHITE, 0xffc03846, v -> ui.app.home(null)));
     }
 }

@@ -26,6 +26,8 @@ final class Ui {
         updateColors();
     }
 
+    String str(int id) { return app.getString(id); }
+
     void updateColors() {
         night = (app.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
@@ -90,6 +92,12 @@ final class Ui {
         return view;
     }
 
+    TextView fitTitle(String value, int min, int max, int color) {
+        TextView view = title(value, max, color);
+        view.setAutoSizeTextTypeUniformWithConfiguration(min, max, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        return view;
+    }
+
     GradientDrawable round(int color, int radius) {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(color);
@@ -135,13 +143,13 @@ final class Ui {
         return button;
     }
 
-    View action(String label, int id, int color, int bg, View.OnClickListener listener) {
+    View action(int label, int id, int color, int bg, View.OnClickListener listener) {
         LinearLayout row = row();
         row.setGravity(Gravity.CENTER);
         row.setMinimumHeight(dp(56));
         row.setBackground(round(bg, 17));
         row.setPadding(dp(14), dp(12), dp(14), dp(12));
-        TextView text = title(label, 16, color);
+        TextView text = fitTitle(str(label), 12, 16, color);
         withIcon(text, id, 22, 10, false);
         row.addView(text);
         click(row, 17, listener);
@@ -178,7 +186,7 @@ final class Ui {
         body.setPadding(dp(20), dp(14), dp(20), dp(20));
         LinearLayout header = row();
         header.addView(title(title, 21, ink), grow());
-        header.addView(iconButton(R.drawable.ic_close, "关闭", muted, page, v -> dismiss()));
+        header.addView(iconButton(R.drawable.ic_close, str(R.string.close), muted, page, v -> dismiss()));
         body.addView(header);
         gap(body, 12);
         ScrollView scroll = new ScrollView(app);
@@ -193,16 +201,16 @@ final class Ui {
         return body;
     }
 
-    void tip(LinearLayout sheet, int id, String title, String detail) {
+    void tip(LinearLayout sheet, int id, int title, int detail) {
         LinearLayout item = row();
         ImageView image = icon(id, accent, 10);
         image.setBackground(round(soft, 13));
         item.addView(image, dp(42), dp(42));
         gap(item, 14);
         LinearLayout copy = column();
-        copy.addView(text(title, 16, ink, true));
+        copy.addView(text(str(title), 16, ink, true));
         gap(copy, 4);
-        copy.addView(text(detail, 14, muted, false));
+        copy.addView(text(str(detail), 14, muted, false));
         item.addView(copy, grow());
         sheet.addView(item);
         gap(sheet, 20);

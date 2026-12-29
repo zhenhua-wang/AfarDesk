@@ -32,19 +32,20 @@ final class RemoteKeyboard extends LinearLayout {
         setPadding(ui.dp(6), 0, ui.dp(6), ui.dp(4));
 
         LinearLayout row = ui.row();
-        mode = label("直输", "切换为整段编辑", v -> {
+        mode = label(ui.str(R.string.live), ui.str(R.string.switch_draft), v -> {
             toggleDraft();
             showIme();
         });
-        row.addView(mode, ui.dp(56), ui.dp(48));
+        mode.setMinWidth(ui.dp(56));
+        row.addView(mode, WRAP_CONTENT, ui.dp(48));
         editor = new Editor();
         row.addView(editor, new LayoutParams(0, ui.dp(44), 1));
-        send = ui.iconButton(R.drawable.ic_send, "输入文字，不按回车", Color.WHITE, 0xff3967e8, v -> {
+        send = ui.iconButton(R.drawable.ic_send, ui.str(R.string.send_text), Color.WHITE, 0xff3967e8, v -> {
             flush();
             showIme();
         });
         row.addView(send, ui.dp(48), ui.dp(48));
-        row.addView(ui.iconButton(R.drawable.ic_close, "收起键盘", LABEL, Color.TRANSPARENT,
+        row.addView(ui.iconButton(R.drawable.ic_close, ui.str(R.string.hide_keyboard), LABEL, Color.TRANSPARENT,
                 v -> close.run()), ui.dp(48), ui.dp(48));
         addView(row);
 
@@ -56,8 +57,8 @@ final class RemoteKeyboard extends LinearLayout {
         shortcut(keys, "Tab", TAB);
         shortcut(keys, "←", LEFT);
         shortcut(keys, "→", RIGHT);
-        shortcut(keys, "退格", BACKSPACE);
-        shortcut(keys, "回车", ENTER);
+        shortcut(keys, ui.str(R.string.backspace), BACKSPACE);
+        shortcut(keys, ui.str(R.string.enter), ENTER);
         shortcut(keys, "↑", UP);
         shortcut(keys, "↓", DOWN);
         shortcut(keys, "Del", DELETE);
@@ -71,6 +72,7 @@ final class RemoteKeyboard extends LinearLayout {
     private TextView label(String name, String description, OnClickListener click) {
         TextView view = ui.text(name, 14, LABEL, true);
         view.setGravity(Gravity.CENTER);
+        view.setMaxLines(1);
         view.setContentDescription(description);
         ui.click(view, 12, click);
         return view;
@@ -79,21 +81,23 @@ final class RemoteKeyboard extends LinearLayout {
     private void shortcut(LinearLayout keys, String name, int code) {
         TextView button = label(name, name, v -> key(code));
         button.setBackground(new android.graphics.drawable.InsetDrawable(ui.round(0xff202c40, 10), ui.dp(3)));
-        keys.addView(button, new LayoutParams(ui.dp(name.length() > 3 ? 64 : 52), MATCH_PARENT, 1));
+        button.setPadding(ui.dp(10), 0, ui.dp(10), 0);
+        button.setMinWidth(ui.dp(52));
+        keys.addView(button, new LayoutParams(WRAP_CONTENT, MATCH_PARENT, 1));
     }
 
     private void updateMode() {
-        mode.setText(draft ? "整段" : "直输");
+        mode.setText(draft ? R.string.draft : R.string.live);
         mode.setTextColor(draft ? 0xffa9c4ff : LABEL);
-        mode.setContentDescription(draft ? "切换为直接输入" : "切换为整段编辑");
-        editor.setHint(link.pasteAvailable() ? (draft ? "发送时中文会写入电脑剪贴板" : "中文会写入电脑剪贴板") :
-                (draft ? "编辑后点箭头输入" : "确认文字后直接输入"));
+        mode.setContentDescription(ui.str(draft ? R.string.switch_live : R.string.switch_draft));
+        editor.setHint(link.pasteAvailable() ? (draft ? R.string.draft_clipboard : R.string.live_clipboard) :
+                (draft ? R.string.draft_hint : R.string.live_hint));
         send.setVisibility(draft ? VISIBLE : GONE);
     }
 
     private void toggleDraft() {
         if (draft && editor.length() != 0) {
-            Toast.makeText(getContext(), "请先发送或清空草稿", Toast.LENGTH_SHORT).show();
+            Toast.makeText(getContext(), R.string.draft_pending, Toast.LENGTH_SHORT).show();
             return;
         }
         draft = !draft;
@@ -129,13 +133,13 @@ final class RemoteKeyboard extends LinearLayout {
         else {
             draft = true;
             updateMode();
-            Toast.makeText(getContext(), "文字未发送，请稍后重试", Toast.LENGTH_SHORT).show();
+            Toast.makeText(getContext(), R.string.text_failed, Toast.LENGTH_SHORT).show();
         }
     }
 
     private void key(int code) {
         if (!isShown()) return;
-        if (!link.key(code)) Toast.makeText(getContext(), "按键未发送，请稍后重试", Toast.LENGTH_SHORT).show();
+        if (!link.key(code)) Toast.makeText(getContext(), R.string.key_failed, Toast.LENGTH_SHORT).show();
     }
 
     private final class Editor extends EditText {

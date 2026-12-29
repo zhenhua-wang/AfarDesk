@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<resources>
+    <string name="language">Language</string>
+    <string name="follow_system">Follow system</string>
+    <string name="language_english" translatable="false">English</string>
+    <string name="language_chinese" translatable="false">简体中文</string>
+
+    <string name="disconnect_short">End</string>
+    <string name="fill">Fill</string>
+    <string name="landscape">Landscape</string>
+    <string name="keyboard">Keyboard</string>
+    <string name="gestures">Gestures</string>
+    <string name="fullscreen">Full screen</string>
+    <string name="saved_hint">Saved · %1$s · Two-finger tap for controls</string>
+    <string name="viewer_hint">%1$s · Two-finger tap for controls</string>
+    <string name="direct">Direct P2P</string>
+    <string name="relayed">Relayed</string>
+    <string name="checking_route">Checking route</string>
+    <string name="status_control">%1$s · Control</string>
+    <string name="status_view">%1$s · View only</string>
+    <string name="secure_description">%1$s, end-to-end encrypted</string>
+    <string name="secure_route">%1$s · End-to-end encrypted</string>
+    <string name="fit">Fit</string>
+    <string name="portrait">Portrait</string>
+    <string name="update_needed">Update AfarDesk on Linux</string>
+    <string name="keyboard_denied">Keyboard access needed</string>
+    <string name="update_help">Update AfarDesk on the computer, restart its service and reconnect.</string>
+    <string name="keyboard_help">Stop Remote desktop on the computer. In Sharing settings, select “Renew” next to “Allow remote control”. Grant keyboard access and reconnect. No new scan is needed.</string>
+    <string name="gestures_title">Touch controls</string>
+    <string name="toggle_fullscreen">Toggle full screen</string>
+    <string name="fullscreen_help">Tap with two fingers to show or hide the toolbar. Back also brings it up in full screen.</string>
+    <string name="zoom_pan">Zoom and pan</string>
+    <string name="zoom_help">Pinch to zoom, then drag with one finger to pan. Tap “Fit” to see the whole desktop.</string>
+    <string name="control_computer">Control the computer</string>
+    <string name="view_only">View only</string>
+    <string name="control_help">Tap to left-click. Press and hold for half a second to right-click.</string>
+    <string name="view_help">Tap to toggle the toolbar. Enable remote control on the computer to use the mouse.</string>
+    <string name="scrolling">Scroll</string>
+    <string name="scroll_help">Swipe up or down with one finger in Fit mode. When zoomed in or using Fill, swipe with two fingers.</string>
+    <string name="scroll_unavailable">Scrolling is unavailable. Update AfarDesk on the computer and restart the service.</string>
+    <string name="typing">Type on the computer</string>
+    <string name="typing_help">Tap a text field on the computer, then open Keyboard. Live sends text as you type. Switch to Draft to edit before sending.</string>
+    <string name="disconnect_title">Disconnect?</string>
+    <string name="disconnect_info">This computer will stay in your list so you can reconnect later.</string>
+    <string name="disconnect">Disconnect</string>
+
+    <string name="sharing_tip">Turn on desktop sharing to connect</string>
+    <string name="other_computers">Other computers</string>
+    <string name="scan">Scan to add a computer</string>
+    <string name="encrypted">End-to-end encrypted</string>
+    <string name="allow_relay">Relay allowed</string>
+    <string name="direct_short">Direct only</string>
+    <string name="policy_description">Connection settings, %1$s</string>
+    <string name="direct_only">Direct P2P only</string>
+    <string name="help">Help</string>
+    <string name="connection_settings">Connection settings</string>
+    <string name="direct_info">Applies to all computers. Public services can help establish a direct connection. Screen and input data stay between your devices. If the direct connection fails, the session ends.</string>
+    <string name="relay_info">Encrypted data can use a relay only when both devices turn this option off. This also applies to custom relays.</string>
+    <string name="save">Save</string>
+    <string name="dismiss_notice">Dismiss message</string>
+    <string name="welcome">Connect to your computer</string>
+    <string name="welcome_hint">Open AfarDesk on your computer.\nScan once, then reconnect with a tap.</string>
+    <string name="my_computers">My computers</string>
+    <plurals name="device_count">
+        <item quantity="one">%1$d device</item>
+        <item quantity="other">%1$d devices</item>
+    </plurals>
+    <string name="paired">Paired</string>
+    <string name="just_now">Just connected</string>
+    <string name="last_connected">Last connected %1$s</string>
+    <string name="automatic">Automatic</string>
+    <string name="custom_relay">Custom relay</string>
+    <string name="connect">Connect</string>
+    <string name="connect_name">Connect to %1$s</string>
+    <string name="manage_name">Manage %1$s</string>
+    <string name="how_to_connect">How to connect</string>
+    <string name="open_desktop">Open AfarDesk on Linux</string>
+    <string name="open_help">On a new computer, launch AfarDesk to display its QR code.</string>
+    <string name="scan_phone">Scan with your phone</string>
+    <string name="scan_help">Tap “Scan to add a computer” and point your camera at the code. If prompted on the computer, select a screen to share.</string>
+    <string name="across_networks">Connect across networks</string>
+    <string name="network_help">Direct P2P is the default. Your devices can use different networks. Tap the shield on the home screen to change connection settings.</string>
+    <string name="fullscreen_gestures">Full screen and gestures</string>
+    <string name="gestures_help">Tap with two fingers for the toolbar, pinch to zoom or press Back to leave full screen.</string>
+    <string name="rename">Rename</string>
+    <string name="remove">Remove computer</string>
+    <string name="remove_title">Remove this computer?</string>
+    <string name="remove_info">This removes the record from your phone only. Before pairing again, revoke phone access on the computer.</string>
+    <string name="remove_confirm">Remove</string>
+    <string name="rename_title">Rename computer</string>
+    <string name="name_required">Enter a computer name</string>
+    <string name="pairing">Pairing…</string>
+    <string name="connecting">Connecting…</string>
+    <string name="connecting_direct">Connecting directly…</string>
+    <string name="check_computer">Check your computer for a screen sharing prompt</string>
+    <string name="cancel_connection">Cancel</string>
+    <string name="computer_name">Computer %1$s</string>
+
+    <string name="camera_permission">Camera access needed</string>
+    <string name="camera_explain">The camera only scans pairing codes. You can connect to a saved computer without camera access.</string>
+    <string name="settings">Open settings</string>
+    <string name="pairing_error">Pairing failed. Scan the latest QR code on the computer.</string>
+    <string name="credentials_error">Credentials unavailable. Remove the computer and pair it again.</string>
+    <string name="connection_error">Could not connect. Check desktop sharing and the network on both devices.</string>
+    <string name="direct_error">Direct connection failed. Check the network, desktop sharing and app updates on both devices.</string>
+    <string name="ended">Disconnected</string>
+    <string name="custom_error">This computer uses a custom relay. Turn off “Direct P2P only” on both devices and try again.</string>
+    <string name="direct_lost">Direct P2P is unavailable. The session ended without sending screen or input data through a relay.</string>
+
+    <string name="live">Live</string>
+    <string name="switch_draft">Switch to draft mode</string>
+    <string name="send_text">Type text without pressing Enter</string>
+    <string name="hide_keyboard">Hide keyboard</string>
+    <string name="backspace">Backspace</string>
+    <string name="enter">Enter</string>
+    <string name="draft">Draft</string>
+    <string name="switch_live">Switch to live input</string>
+    <string name="draft_clipboard">Sending uses the computer’s clipboard</string>
+    <string name="live_clipboard">Uses the computer’s clipboard</string>
+    <string name="draft_hint">Edit, then tap send</string>
+    <string name="live_hint">Type to send</string>
+    <string name="draft_pending">Send or clear the draft first</string>
+    <string name="text_failed">Text not sent. Try again.</string>
+    <string name="key_failed">Key not sent. Try again.</string>
+
+    <string name="screen_description">Remote desktop. Tap with two fingers to toggle full screen.</string>
+    <string name="cancel_scan">Cancel scan</string>
+    <string name="torch_on">Turn flashlight on</string>
+    <string name="scan_hint">Center the AfarDesk QR code in the frame</string>
+    <string name="torch_off">Turn flashlight off</string>
+    <string name="camera_lost">Camera disconnected. Please scan again.</string>
+    <string name="camera_failed">Could not open the camera. Check permissions or close other camera apps.</string>
+    <string name="preview_failed">Camera preview unavailable</string>
+    <string name="close">Close</string>
+</resources>

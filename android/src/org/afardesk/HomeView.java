@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package org.afardesk;
 
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
@@ -74,12 +75,12 @@ final class HomeView extends FrameLayout {
             list.addView(featured(ids.get(0)));
             if (ids.size() == 1) {
                 ui.gap(list, 16);
-                TextView tip = ui.text("电脑端开启共享后即可连接", 13, ui.muted, false);
+                TextView tip = ui.text(ui.str(R.string.sharing_tip), 13, ui.muted, false);
                 tip.setGravity(Gravity.CENTER);
                 list.addView(tip);
             } else {
                 ui.gap(list, 24);
-                list.addView(ui.text("其他电脑", 16, ui.ink, true));
+                list.addView(ui.text(ui.str(R.string.other_computers), 16, ui.ink, true));
                 for (int i = 1; i < ids.size(); i++) {
                     ui.gap(list, 12);
                     list.addView(compact(ids.get(i)));
@@ -88,11 +89,11 @@ final class HomeView extends FrameLayout {
         }
 
         ui.gap(main, 8);
-        main.addView(ui.action("扫码添加电脑", R.drawable.ic_scan, empty ? WHITE : ui.accent,
+        main.addView(ui.action(R.string.scan, R.drawable.ic_scan, empty ? WHITE : ui.accent,
                 empty ? ui.primary : ui.soft, v -> ui.app.scan()));
         if (c.screenHeightDp < 370) return;
         ui.gap(main, 15);
-        TextView trust = ui.text("端到端加密", 12, ui.muted, false);
+        TextView trust = ui.text(ui.str(R.string.encrypted), 12, ui.muted, false);
         trust.setGravity(Gravity.CENTER);
         ui.withIcon(trust, R.drawable.ic_lock, 14, 6, false);
         LinearLayout.LayoutParams centered = new LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT);
@@ -111,47 +112,74 @@ final class HomeView extends FrameLayout {
 
     private LinearLayout header() {
         LinearLayout row = ui.row();
-        ImageView brand = ui.icon(R.drawable.plane, WHITE, 3);
-        brand.setBackground(ui.round(ui.app.getColor(R.color.logo), 11));
-        row.addView(brand, ui.dp(34), ui.dp(34));
-        ui.gap(row, 10);
-        if (compactWidth) {
+        if (!compactWidth) {
+            ImageView brand = ui.icon(R.drawable.plane, WHITE, 3);
+            brand.setBackground(ui.round(ui.app.getColor(R.color.logo), 11));
+            row.addView(brand, ui.dp(34), ui.dp(34));
+            ui.gap(row, 10);
+        }
+        if (getResources().getConfiguration().screenWidthDp < (wide ? 820 : 360)) {
             row.addView(new Space(ui.app), Ui.grow());
         } else {
-            TextView word = ui.title("AfarDesk", 22, ui.ink);
+            TextView word = ui.fitTitle("AfarDesk", 14, 22, ui.ink);
             word.setLetterSpacing(-.035f);
-            word.setAutoSizeTextTypeUniformWithConfiguration(14, 22, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
             row.addView(word, Ui.grow());
+            ui.gap(row, 6);
         }
         boolean relay = hosts.allowRelay();
-        TextView policy = ui.button(relay ? "允许中继" : "仅直连", ui.accent, ui.soft, v -> policy());
+        TextView policy = ui.button(ui.str(relay ? R.string.allow_relay : R.string.direct_short),
+                ui.accent, ui.soft, v -> policy());
         policy.setTextSize(13);
         policy.setMinHeight(ui.dp(40));
         policy.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8));
-        policy.setContentDescription("连接设置，" + (relay ? "允许中继" : "仅 P2P 直连"));
+        policy.setContentDescription(ui.app.getString(R.string.policy_description,
+                ui.str(relay ? R.string.allow_relay : R.string.direct_only)));
         ui.withIcon(policy, R.drawable.ic_shield, 16, 4, false);
         row.addView(policy);
         ui.gap(row, 5);
-        row.addView(ui.iconButton(R.drawable.ic_help, "使用帮助", ui.ink,
+        row.addView(ui.iconButton(R.drawable.ic_language, ui.str(R.string.language), ui.ink,
+                Color.TRANSPARENT, v -> language()));
+        row.addView(ui.iconButton(R.drawable.ic_help, ui.str(R.string.help), ui.ink,
                 ui.night ? 0x332f4984 : 0x99ffffff, v -> help()));
         return row;
     }
 
+    private void language() {
+        LinearLayout sheet = ui.sheet(ui.str(R.string.language));
+        AppLanguage selected = AppLanguage.preference(ui.app);
+        RadioGroup options = new RadioGroup(ui.app);
+        for (AppLanguage language : AppLanguage.values()) {
+            RadioButton item = new RadioButton(ui.app);
+            item.setText(language.label);
+            item.setTextSize(16);
+            item.setTextColor(ui.ink);
+            item.setButtonTintList(ColorStateList.valueOf(language == selected ? ui.accent : ui.muted));
+            item.setChecked(language == selected);
+            item.setPadding(ui.dp(12), 0, 0, 0);
+            item.setOnClickListener(v -> {
+                ui.dismiss();
+                language.apply(ui.app);
+            });
+            options.addView(item, MATCH_PARENT, ui.dp(54));
+        }
+        sheet.addView(options);
+    }
+
     private void policy() {
-        LinearLayout sheet = ui.sheet("连接设置");
+        LinearLayout sheet = ui.sheet(ui.str(R.string.connection_settings));
         Switch direct = new Switch(ui.app);
-        direct.setText("仅 P2P 直连");
+        direct.setText(R.string.direct_only);
         direct.setTextSize(17);
         direct.setTextColor(ui.ink);
         direct.setTypeface(Typeface.DEFAULT_BOLD);
         direct.setChecked(!hosts.allowRelay());
         direct.setMinHeight(ui.dp(48));
         sheet.addView(direct, MATCH_PARENT, WRAP_CONTENT);
-        sheet.addView(ui.text("适用于所有电脑。公共服务可以协助建立直连，画面和操作只在设备间传输。直连失效时会断开。", 14, ui.muted, false));
+        sheet.addView(ui.text(ui.str(R.string.direct_info), 14, ui.muted, false));
         ui.gap(sheet, 12);
-        sheet.addView(ui.text("只有手机和电脑都关闭此选项，才允许中继转发加密数据。自建中继也需要关闭此选项。", 14, ui.muted, false));
+        sheet.addView(ui.text(ui.str(R.string.relay_info), 14, ui.muted, false));
         ui.gap(sheet, 22);
-        sheet.addView(ui.button("保存", WHITE, ui.primary, v -> {
+        sheet.addView(ui.button(ui.str(R.string.save), WHITE, ui.primary, v -> {
             hosts.setAllowRelay(!direct.isChecked());
             message = null;
             ui.dismiss();
@@ -168,7 +196,7 @@ final class HomeView extends FrameLayout {
         TextView text = ui.text(message, 14, ui.ink, false);
         text.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
         row.addView(text, Ui.grow());
-        row.addView(ui.iconButton(R.drawable.ic_close, "关闭提示", ui.muted, 0, v -> {
+        row.addView(ui.iconButton(R.drawable.ic_close, ui.str(R.string.dismiss_notice), ui.muted, 0, v -> {
             message = null;
             row.setVisibility(GONE);
         }));
@@ -177,8 +205,8 @@ final class HomeView extends FrameLayout {
 
     private void welcome(LinearLayout content) {
         ui.gap(content, wide ? 0 : 19);
-        TextView heading = ui.text("连接你的电脑", compactWidth ? 23 : 28, ui.ink, true);
-        TextView caption = ui.text("在电脑上打开 AfarDesk\n扫码一次，之后一键连接。", 15, ui.muted, false);
+        TextView heading = ui.text(ui.str(R.string.welcome), compactWidth ? 23 : 28, ui.ink, true);
+        TextView caption = ui.text(ui.str(R.string.welcome_hint), 15, ui.muted, false);
         if (!wide) {
             heading.setGravity(Gravity.CENTER);
             caption.setGravity(Gravity.CENTER);
@@ -192,20 +220,22 @@ final class HomeView extends FrameLayout {
     private void heading(LinearLayout parent, int count) {
         ui.gap(parent, 12);
         LinearLayout row = ui.row();
-        row.addView(ui.text("我的电脑", compactWidth ? 24 : 29, ui.ink, true), Ui.grow());
-        row.addView(ui.text(count + " 台设备", 14, ui.muted, false));
+        TextView title = ui.fitTitle(ui.str(R.string.my_computers), 17, compactWidth ? 24 : 29, ui.ink);
+        row.addView(title, Ui.grow());
+        ui.gap(row, 8);
+        row.addView(ui.text(getResources().getQuantityString(R.plurals.device_count, count, count), 14, ui.muted, false));
         parent.addView(row);
         ui.gap(parent, 18);
     }
 
     private String recent(String id) {
         long time = hosts.lastConnected(id);
-        if (time == 0) return "已配对";
+        if (time == 0) return ui.str(R.string.paired);
         long now = System.currentTimeMillis();
-        if (now - time < DateUtils.MINUTE_IN_MILLIS) return "刚刚连接";
+        if (now - time < DateUtils.MINUTE_IN_MILLIS) return ui.str(R.string.just_now);
         int flags = DateUtils.isToday(time) ? DateUtils.FORMAT_SHOW_TIME :
                 DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_NUMERIC_DATE;
-        return "上次连接  " + DateUtils.formatDateTime(ui.app, time, flags);
+        return ui.app.getString(R.string.last_connected, DateUtils.formatDateTime(ui.app, time, flags));
     }
 
     private View featured(String id) {
@@ -223,9 +253,9 @@ final class HomeView extends FrameLayout {
         art.setScaleType(ImageView.ScaleType.CENTER_CROP);
         art.setImageBitmap(ui.artwork());
         banner.addView(art);
-        TextView badge = ui.text(hosts.relay(id).equals("自动连接") ?
-                (hosts.allowRelay() ? "自动连接" : "仅 P2P 直连") : "自建中继",
-                12, WHITE, true);
+        int route = hosts.automatic(id) ?
+                (hosts.allowRelay() ? R.string.automatic : R.string.direct_only) : R.string.custom_relay;
+        TextView badge = ui.text(ui.str(route), 12, WHITE, true);
         badge.setBackground(ui.round(0x820b1b41, 18));
         badge.setPadding(ui.dp(11), ui.dp(7), ui.dp(11), ui.dp(7));
         ui.withIcon(badge, R.drawable.ic_shield, 15, 5, false);
@@ -240,14 +270,14 @@ final class HomeView extends FrameLayout {
         LinearLayout row = ui.row();
         row.setPadding(ui.dp(18), ui.dp(18), ui.dp(16), ui.dp(18));
         LinearLayout title = ui.column();
-        title.addView(ui.title(hosts.name(id), 21, ui.ink));
+        title.addView(ui.fitTitle(hosts.name(id), 16, 21, ui.ink));
         ui.gap(title, 6);
         TextView detail = ui.text(recent(id), 13, ui.muted, false);
         ui.withIcon(detail, R.drawable.ic_clock, 15, 5, false);
         title.addView(detail);
         row.addView(title, Ui.grow());
         ui.gap(row, 10);
-        TextView join = ui.button("连接", WHITE, ui.primary, v -> ui.app.connect(id));
+        TextView join = ui.button(ui.str(R.string.connect), WHITE, ui.primary, v -> ui.app.connect(id));
         join.setMinHeight(ui.dp(48));
         ui.withIcon(join, R.drawable.ic_up_right, 18, 6, true);
         row.addView(join);
@@ -269,38 +299,38 @@ final class HomeView extends FrameLayout {
         ui.gap(title, 5);
         title.addView(ui.text(recent(id), 13, ui.muted, false));
         row.addView(title, Ui.grow());
-        row.addView(ui.iconButton(R.drawable.ic_up_right, "连接 " + hosts.name(id),
+        row.addView(ui.iconButton(R.drawable.ic_up_right, ui.app.getString(R.string.connect_name, hosts.name(id)),
                 ui.accent, 0, v -> ui.app.connect(id)));
         row.addView(menu(id, false));
         return row;
     }
 
     private ImageView menu(String id, boolean overArt) {
-        return ui.iconButton(R.drawable.ic_more, "管理 " + hosts.name(id),
+        return ui.iconButton(R.drawable.ic_more, ui.app.getString(R.string.manage_name, hosts.name(id)),
                 overArt ? WHITE : ui.muted, overArt ? 0x820b1b41 : 0, v -> manage(id));
     }
 
     private void help() {
-        LinearLayout sheet = ui.sheet("如何连接电脑");
-        ui.tip(sheet, R.drawable.ic_monitor, "打开电脑端", "启动 AfarDesk，未配对的电脑会显示二维码。");
-        ui.tip(sheet, R.drawable.ic_scan, "用手机扫码", "点「扫码添加电脑」，对准二维码。若电脑弹出授权窗口，请选择要共享的屏幕。");
-        ui.tip(sheet, R.drawable.ic_shield, "跨网直连", "默认仅允许 P2P 直连，无需连接同一 Wi-Fi。点首页顶部的盾牌可调整连接设置。");
-        ui.tip(sheet, R.drawable.ic_fullscreen, "全屏与手势", "连接后双指轻点显示工具栏，双指捏合缩放，按返回键退出全屏。");
+        LinearLayout sheet = ui.sheet(ui.str(R.string.how_to_connect));
+        ui.tip(sheet, R.drawable.ic_monitor, R.string.open_desktop, R.string.open_help);
+        ui.tip(sheet, R.drawable.ic_scan, R.string.scan_phone, R.string.scan_help);
+        ui.tip(sheet, R.drawable.ic_shield, R.string.across_networks, R.string.network_help);
+        ui.tip(sheet, R.drawable.ic_fullscreen, R.string.fullscreen_gestures, R.string.gestures_help);
     }
 
     private void manage(String id) {
         LinearLayout sheet = ui.sheet(hosts.name(id));
-        TextView route = ui.text(hosts.relay(id), 14, ui.muted, false);
+        TextView route = ui.text(hosts.automatic(id) ? ui.str(R.string.automatic) : hosts.relay(id), 14, ui.muted, false);
         ui.withIcon(route, R.drawable.ic_shield, 17, 7, false);
         sheet.addView(route);
         ui.gap(sheet, 20);
-        sheet.addView(ui.action("重命名", R.drawable.ic_edit, ui.ink, ui.page, v -> rename(id)));
+        sheet.addView(ui.action(R.string.rename, R.drawable.ic_edit, ui.ink, ui.page, v -> rename(id)));
         ui.gap(sheet, 8);
-        sheet.addView(ui.action("移除电脑", R.drawable.ic_trash, ui.danger, ui.page, v -> {
-            LinearLayout confirm = ui.sheet("移除这台电脑？");
-            confirm.addView(ui.text("只会删除手机上的记录。下次配对前，请先在电脑端撤销手机授权。", 15, ui.muted, false));
+        sheet.addView(ui.action(R.string.remove, R.drawable.ic_trash, ui.danger, ui.page, v -> {
+            LinearLayout confirm = ui.sheet(ui.str(R.string.remove_title));
+            confirm.addView(ui.text(ui.str(R.string.remove_info), 15, ui.muted, false));
             ui.gap(confirm, 22);
-            confirm.addView(ui.button("确认移除", WHITE, 0xffc03846, click -> {
+            confirm.addView(ui.button(ui.str(R.string.remove_confirm), WHITE, 0xffc03846, click -> {
                 hosts.remove(id);
                 ui.dismiss();
                 refresh();
@@ -309,7 +339,7 @@ final class HomeView extends FrameLayout {
     }
 
     private void rename(String id) {
-        LinearLayout sheet = ui.sheet("重命名电脑");
+        LinearLayout sheet = ui.sheet(ui.str(R.string.rename_title));
         EditText edit = new EditText(ui.app);
         edit.setSingleLine();
         edit.setTextColor(ui.ink);
@@ -320,9 +350,9 @@ final class HomeView extends FrameLayout {
         edit.selectAll();
         sheet.addView(edit);
         ui.gap(sheet, 18);
-        TextView save = ui.button("保存", WHITE, ui.primary, v -> {
+        TextView save = ui.button(ui.str(R.string.save), WHITE, ui.primary, v -> {
             String value = edit.getText().toString().trim();
-            if (value.isEmpty()) { edit.setError("请输入电脑名称"); return; }
+            if (value.isEmpty()) { edit.setError(ui.str(R.string.name_required)); return; }
             hosts.rename(id, value);
             ui.dismiss();
             refresh();
@@ -342,17 +372,17 @@ final class HomeView extends FrameLayout {
         ProgressBar ring = new ProgressBar(ui.app);
         body.addView(ring, ui.dp(52), ui.dp(52));
         ui.gap(body, 28);
-        body.addView(ui.text(name == null ? "正在配对…" : allowRelay ? "正在连接…" : "正在建立 P2P 直连…",
-                24, ui.ink, true), WRAP_CONTENT, WRAP_CONTENT);
+        int title = name == null ? R.string.pairing : allowRelay ? R.string.connecting : R.string.connecting_direct;
+        body.addView(ui.text(ui.str(title), 24, ui.ink, true), WRAP_CONTENT, WRAP_CONTENT);
         ui.gap(body, 10);
-        TextView detail = ui.text(name == null ? "请留意电脑上的共享授权提示" : name, 15, ui.muted, false);
+        TextView detail = ui.text(name == null ? ui.str(R.string.check_computer) : name, 15, ui.muted, false);
         detail.setGravity(Gravity.CENTER);
         detail.setPadding(ui.dp(20), 0, ui.dp(20), 0);
         detail.setMaxLines(2);
         detail.setEllipsize(TextUtils.TruncateAt.END);
         body.addView(detail);
         ui.gap(body, 36);
-        body.addView(ui.button("取消连接", ui.accent, ui.soft, v -> ui.app.home(null)), ui.dp(164), WRAP_CONTENT);
+        body.addView(ui.button(ui.str(R.string.cancel_connection), ui.accent, ui.soft, v -> ui.app.home(null)), ui.dp(164), WRAP_CONTENT);
         return body;
     }
 }

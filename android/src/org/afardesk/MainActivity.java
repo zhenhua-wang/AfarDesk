@@ -3,6 +3,7 @@ package org.afardesk;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
@@ -27,6 +28,10 @@ public class MainActivity extends Activity {
     private Connection session;
     private boolean resumed, backRegistered;
     private android.window.OnBackInvokedCallback backCallback;
+
+    @Override protected void attachBaseContext(Context base) {
+        super.attachBaseContext(AppLanguage.localized(base));
+    }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -62,6 +67,9 @@ public class MainActivity extends Activity {
                     safe.set(Math.max(safe.left, c.getSafeInsetLeft()), Math.max(safe.top, c.getSafeInsetTop()),
                             Math.max(safe.right, c.getSafeInsetRight()), Math.max(safe.bottom, c.getSafeInsetBottom()));
                 }
+                // Before Android 11 the keyboard shares the bottom system inset with navigation.
+                int bottom = bars.getSystemWindowInsetBottom();
+                imeBottom = bottom > safe.bottom ? bottom : 0;
             }
             applyInsets();
             return insets;
@@ -139,10 +147,10 @@ public class MainActivity extends Activity {
         if (code != CAMERA || !(page instanceof HomeView)) return;
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) scan();
         else {
-            LinearLayout sheet = ui.sheet("需要相机权限");
-            sheet.addView(ui.text("相机仅用于扫描电脑上的二维码。连接已配对的电脑无需相机权限。", 15, ui.muted, false));
+            LinearLayout sheet = ui.sheet(getString(R.string.camera_permission));
+            sheet.addView(ui.text(getString(R.string.camera_explain), 15, ui.muted, false));
             ui.gap(sheet, 22);
-            sheet.addView(ui.button("前往设置", Color.WHITE, ui.primary, v -> {
+            sheet.addView(ui.button(getString(R.string.settings), Color.WHITE, ui.primary, v -> {
                 ui.dismiss();
                 startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                         Uri.parse("package:" + getPackageName())));
@@ -162,14 +170,14 @@ public class MainActivity extends Activity {
 
     private void stream(Connection link, String code, boolean allowRelay) {
         boolean pairing = Connection.isInvitation(code);
-        String result = pairing ? "配对失败，请扫描电脑上最新的二维码" : "凭据不可用，请移除后重新配对";
+        int result = pairing ? R.string.pairing_error : R.string.credentials_error;
         try (Connection c = link) {
             String credential = pairing ? code : hosts.load(code);
-            if (!pairing) result = "无法连接，请检查电脑共享状态和两端网络";
-            if (!allowRelay) result = "未能直连。请检查网络、电脑共享状态，并确保两端已更新。";
+            if (!pairing) result = R.string.connection_error;
+            if (!allowRelay) result = R.string.direct_error;
             boolean control = c.open(credential, hosts::save);
             String id = Hosts.idOf(credential);
-            result = "连接已结束";
+            result = R.string.ended;
             FrameDecoder decoder = new FrameDecoder();
             int previousRoute = -1;
             while (true) {
@@ -198,14 +206,13 @@ public class MainActivity extends Activity {
                 shown.await();
             }
         } catch (Connection.RelayDisabled blocked) {
-            result = "这台电脑使用自建中继。请在两端关闭「仅 P2P 直连」后重试。";
+            result = R.string.custom_error;
         } catch (Exception ignored) {
             // Keep scanned invitations and saved credentials out of logs.
         } finally {
-            String message = link.route() == Connection.NO_DIRECT ?
-                    "P2P 直连不可用，已停止连接。没有通过中继传输画面或操作。" : result;
+            int message = link.route() == Connection.NO_DIRECT ? R.string.direct_lost : result;
             runOnUiThread(() -> {
-                if (session == link) home(message);
+                if (session == link) home(getString(message));
                 else if (pairing && page instanceof HomeView) ((HomeView) page).refresh();
             });
         }

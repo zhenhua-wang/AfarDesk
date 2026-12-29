@@ -25,7 +25,7 @@ final class RemoteScreen extends View {
         this.updateScale = updateScale;
         slop = ViewConfiguration.get(context).getScaledTouchSlop();
         wheel = new ScrollGesture(getResources().getDisplayMetrics().density);
-        setContentDescription("远程桌面，双指轻点切换全屏");
+        setContentDescription(context.getString(R.string.screen_description));
     }
 
     void present(Bitmap next) {

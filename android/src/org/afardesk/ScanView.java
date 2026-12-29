@@ -35,16 +35,16 @@ final class ScanView extends FrameLayout implements TextureView.SurfaceTextureLi
         finder = new Finder(ui);
         addView(finder);
         header = ui.row();
-        header.addView(ui.iconButton(R.drawable.ic_back, "取消扫码", WHITE, 0x72000000,
+        header.addView(ui.iconButton(R.drawable.ic_back, ui.str(R.string.cancel_scan), WHITE, 0x72000000,
                 v -> ui.app.home(null)));
-        TextView title = ui.title("扫码添加电脑", 18, WHITE);
+        TextView title = ui.fitTitle(ui.str(R.string.scan), 14, 18, WHITE);
         title.setGravity(Gravity.CENTER);
         header.addView(title, Ui.grow());
-        torch = ui.iconButton(R.drawable.ic_flash, "打开手电筒", WHITE, 0x72000000, v -> toggleFlash());
+        torch = ui.iconButton(R.drawable.ic_flash, ui.str(R.string.torch_on), WHITE, 0x72000000, v -> toggleFlash());
         torch.setVisibility(INVISIBLE);
         header.addView(torch);
         addView(header, MATCH_PARENT, WRAP_CONTENT);
-        caption = ui.text("将电脑上的 AfarDesk 二维码放入框内", 14, WHITE, false);
+        caption = ui.text(ui.str(R.string.scan_hint), 14, WHITE, false);
         caption.setGravity(Gravity.CENTER);
         caption.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8));
         caption.setBackground(ui.round(0x90091024, 14));
@@ -100,7 +100,7 @@ final class ScanView extends FrameLayout implements TextureView.SurfaceTextureLi
             params.setFlashMode(on ? Camera.Parameters.FLASH_MODE_TORCH : Camera.Parameters.FLASH_MODE_OFF);
             camera.setParameters(params);
             torch.setColorFilter(on ? 0xffffda80 : WHITE);
-            torch.setContentDescription(on ? "关闭手电筒" : "打开手电筒");
+            torch.setContentDescription(ui.str(on ? R.string.torch_off : R.string.torch_on));
         } catch (RuntimeException ignored) { torch.setVisibility(INVISIBLE); }
     }
 
@@ -109,7 +109,7 @@ final class ScanView extends FrameLayout implements TextureView.SurfaceTextureLi
         try {
             camera = openCamera();
             camera.setErrorCallback((error, source) -> {
-                if (camera == source) ui.app.home("相机连接已中断，请重新扫码");
+                if (camera == source) ui.app.home(ui.str(R.string.camera_lost));
             });
             Camera.Parameters p = camera.getParameters();
             Camera.Size best = p.getPreviewSize();
@@ -124,7 +124,7 @@ final class ScanView extends FrameLayout implements TextureView.SurfaceTextureLi
             List<String> flash = p.getSupportedFlashModes();
             torch.setVisibility(flash != null && flash.contains(Camera.Parameters.FLASH_MODE_TORCH) ? VISIBLE : INVISIBLE);
             torch.setColorFilter(WHITE);
-            torch.setContentDescription("打开手电筒");
+            torch.setContentDescription(ui.str(R.string.torch_on));
             camera.setParameters(p);
             camera.setDisplayOrientation(rotation);
             camera.setPreviewTexture(preview.getSurfaceTexture());
@@ -137,14 +137,14 @@ final class ScanView extends FrameLayout implements TextureView.SurfaceTextureLi
             // Surface availability may be reported while the view tree is being drawn.
             post(() -> {
                 if (isAttachedToWindow() && camera == null)
-                    ui.app.home("无法启动相机，请检查权限或关闭占用相机的应用");
+                    ui.app.home(ui.str(R.string.camera_failed));
             });
         }
     }
 
     private void decode(byte[] data, Camera source) {
         if (source != camera || decoder.isShutdown()) return;
-        if (data == null) { ui.app.home("相机预览不可用"); return; }
+        if (data == null) { ui.app.home(ui.str(R.string.preview_failed)); return; }
         int w = imageWidth, h = imageHeight, crop = side;
         decoder.execute(() -> {
             String value = crop > 0 ? Scanner.decode(data, w, h, crop) : null;

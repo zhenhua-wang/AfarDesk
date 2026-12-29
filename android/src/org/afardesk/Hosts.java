@@ -14,9 +14,12 @@ import javax.crypto.spec.GCMParameterSpec;
 
 final class Hosts {
     private static final String ALIAS = "afardesk.hosts.v2";
+    private static final String AUTOMATIC = "auto";
+    private final Context context;
     private final SharedPreferences store;
 
     Hosts(Context context) {
+        this.context = context;
         store = context.getSharedPreferences("paired_hosts", Context.MODE_PRIVATE);
     }
 
@@ -43,7 +46,7 @@ final class Hosts {
     void save(String profile, String hostname) throws Exception {
         String[] fields = profile.split("[|]");
         String id = fields[fields.length - 2];
-        String route = fields[0].equals("saved3") ? "自动连接" : fields[1];
+        String route = fields[0].equals("saved3") ? AUTOMATIC : fields[1];
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key());
         cipher.updateAAD(id.getBytes(StandardCharsets.US_ASCII));
@@ -73,8 +76,16 @@ final class Hosts {
 
     long lastConnected(String id) { return store.getLong("last."+id, 0); }
     void connected(String id) { store.edit().putLong("last."+id, System.currentTimeMillis()).apply(); }
-    String name(String id) { return store.getString("name."+id, "电脑 " + id.substring(0, 8)); }
+    String name(String id) {
+        String name = store.getString("name."+id, null);
+        return name != null ? name : context.getString(R.string.computer_name, id.substring(0, 8));
+    }
     String relay(String id) { return store.getString("relay."+id, ""); }
+    boolean automatic(String id) {
+        String route = relay(id);
+        // Earlier releases stored the Chinese display label instead of a stable code.
+        return AUTOMATIC.equals(route) || "自动连接".equals(route);
+    }
     void rename(String id, String name) { store.edit().putString("name."+id, name).apply(); }
     void remove(String id) {
         store.edit().remove(id).remove("name."+id).remove("relay."+id).remove("last."+id).apply();
