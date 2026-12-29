@@ -16,7 +16,9 @@ final class DesktopView extends FrameLayout {
     private final Ui ui;
     private final RemoteScreen screen;
     private final LinearLayout stage, header, toolbar;
-    private final TextView fit, rotate, hint;
+    private final TextView fit, rotate, hint, status;
+    private final Runnable fade = this::hideHint;
+    private int currentRoute = -1;
     private final Rect safe = new Rect();
     private final boolean control;
     private final Connection link;
@@ -24,7 +26,7 @@ final class DesktopView extends FrameLayout {
     private int imeBottom;
     private boolean full = true;
 
-    DesktopView(Ui ui, String name, Connection link, boolean paired) {
+    DesktopView(Ui ui, String name, Connection link, boolean paired, int route) {
         super(ui.app);
         this.ui = ui;
         this.link = link;
@@ -43,8 +45,8 @@ final class DesktopView extends FrameLayout {
         LinearLayout title = ui.column();
         title.addView(ui.title(name, 16, WHITE));
         ui.gap(title, 3);
-        TextView status = ui.text(control ? "已连接 · 可控制" : "已连接 · 仅查看", 12, 0xffa9bbd3, false);
-        ui.withIcon(status, R.drawable.ic_lock, 13, 4, false);
+        status = ui.text("", 12, 0xffa9bbd3, false);
+        status.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
         title.addView(status);
         header.addView(title, Ui.grow());
         TextView end = ui.button("断开", 0xffffb4b5, 0xff40252f, v -> disconnect());
@@ -67,8 +69,7 @@ final class DesktopView extends FrameLayout {
         tool("全屏", R.drawable.ic_fullscreen, v -> toggle());
         stage.addView(toolbar);
 
-        String prefix = paired ? "已保存电脑" : control ? "可控制" : "仅查看";
-        hint = ui.button(prefix + "  ·  双指轻点或返回显示工具栏", WHITE, 0xe6222c41, v -> toggle());
+        hint = ui.button("", WHITE, 0xe6222c41, v -> toggle());
         hint.setTextSize(13);
         hint.setMinHeight(ui.dp(46));
         hint.setSingleLine(false);
@@ -77,7 +78,33 @@ final class DesktopView extends FrameLayout {
         addView(hint, new LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP));
         header.setVisibility(GONE);
         toolbar.setVisibility(GONE);
-        postDelayed(this::hideHint, 3500);
+        route(route);
+        hint.setText((paired ? "已保存电脑 · " : "") + routeName(route) + "  ·  双指轻点显示工具栏");
+    }
+
+    private static String routeName(int route) {
+        if (route == Connection.DIRECT) return "P2P 直连";
+        if (route == Connection.RELAY) return "中继连接";
+        return "正在确认路径";
+    }
+
+    void route(int route) {
+        if (currentRoute == route || route == Connection.NO_DIRECT) return;
+        currentRoute = route;
+        String name = routeName(route);
+        status.setText(name + (control ? " · 可控制" : " · 仅查看"));
+        status.setTextColor(route == Connection.DIRECT ? 0xff85edc8 :
+                route == Connection.RELAY ? 0xffffd28a : 0xffa9bbd3);
+        status.setContentDescription(status.getText() + "，端到端加密");
+        ui.withIcon(status, R.drawable.ic_lock, 13, 4, false);
+        if (full) {
+            removeCallbacks(fade);
+            hint.animate().cancel();
+            hint.setText(name + "  ·  端到端加密");
+            hint.setAlpha(1);
+            hint.setVisibility(VISIBLE);
+            postDelayed(fade, 3500);
+        }
     }
 
     private void hideHint() {
@@ -175,6 +202,7 @@ final class DesktopView extends FrameLayout {
     }
 
     @Override protected void onDetachedFromWindow() {
+        removeCallbacks(fade);
         if (keyboard != null) keyboard.hideIme();
         super.onDetachedFromWindow();
     }

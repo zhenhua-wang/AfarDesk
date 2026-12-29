@@ -115,12 +115,48 @@ final class HomeView extends FrameLayout {
         brand.setBackground(ui.round(ui.app.getColor(R.color.logo), 11));
         row.addView(brand, ui.dp(34), ui.dp(34));
         ui.gap(row, 10);
-        TextView word = ui.title("AfarDesk", compactWidth ? 19 : 22, ui.ink);
-        word.setLetterSpacing(-.035f);
-        row.addView(word, Ui.grow());
+        if (compactWidth) {
+            row.addView(new Space(ui.app), Ui.grow());
+        } else {
+            TextView word = ui.title("AfarDesk", 22, ui.ink);
+            word.setLetterSpacing(-.035f);
+            word.setAutoSizeTextTypeUniformWithConfiguration(14, 22, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+            row.addView(word, Ui.grow());
+        }
+        boolean relay = hosts.allowRelay();
+        TextView policy = ui.button(relay ? "允许中继" : "仅直连", ui.accent, ui.soft, v -> policy());
+        policy.setTextSize(13);
+        policy.setMinHeight(ui.dp(40));
+        policy.setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8));
+        policy.setContentDescription("连接设置，" + (relay ? "允许中继" : "仅 P2P 直连"));
+        ui.withIcon(policy, R.drawable.ic_shield, 16, 4, false);
+        row.addView(policy);
+        ui.gap(row, 5);
         row.addView(ui.iconButton(R.drawable.ic_help, "使用帮助", ui.ink,
                 ui.night ? 0x332f4984 : 0x99ffffff, v -> help()));
         return row;
+    }
+
+    private void policy() {
+        LinearLayout sheet = ui.sheet("连接设置");
+        Switch direct = new Switch(ui.app);
+        direct.setText("仅 P2P 直连");
+        direct.setTextSize(17);
+        direct.setTextColor(ui.ink);
+        direct.setTypeface(Typeface.DEFAULT_BOLD);
+        direct.setChecked(!hosts.allowRelay());
+        direct.setMinHeight(ui.dp(48));
+        sheet.addView(direct, MATCH_PARENT, WRAP_CONTENT);
+        sheet.addView(ui.text("适用于所有电脑。公共服务可以协助建立直连，画面和操作只在设备间传输。直连失效时会断开。", 14, ui.muted, false));
+        ui.gap(sheet, 12);
+        sheet.addView(ui.text("只有手机和电脑都关闭此选项，才允许中继转发加密数据。自建中继也需要关闭此选项。", 14, ui.muted, false));
+        ui.gap(sheet, 22);
+        sheet.addView(ui.button("保存", WHITE, ui.primary, v -> {
+            hosts.setAllowRelay(!direct.isChecked());
+            message = null;
+            ui.dismiss();
+            refresh();
+        }));
     }
 
     private View notice() {
@@ -187,7 +223,8 @@ final class HomeView extends FrameLayout {
         art.setScaleType(ImageView.ScaleType.CENTER_CROP);
         art.setImageBitmap(ui.artwork());
         banner.addView(art);
-        TextView badge = ui.text(hosts.relay(id).equals("自动连接") ? "自动连接" : "自建中继",
+        TextView badge = ui.text(hosts.relay(id).equals("自动连接") ?
+                (hosts.allowRelay() ? "自动连接" : "仅 P2P 直连") : "自建中继",
                 12, WHITE, true);
         badge.setBackground(ui.round(0x820b1b41, 18));
         badge.setPadding(ui.dp(11), ui.dp(7), ui.dp(11), ui.dp(7));
@@ -247,7 +284,7 @@ final class HomeView extends FrameLayout {
         LinearLayout sheet = ui.sheet("如何连接电脑");
         ui.tip(sheet, R.drawable.ic_monitor, "打开电脑端", "启动 AfarDesk，未配对的电脑会显示二维码。");
         ui.tip(sheet, R.drawable.ic_scan, "用手机扫码", "点「扫码添加电脑」，对准二维码。若电脑弹出授权窗口，请选择要共享的屏幕。");
-        ui.tip(sheet, R.drawable.ic_shield, "随时重连", "电脑保持共享时，轻点已保存的设备即可连接。两端无需连接同一 Wi-Fi。");
+        ui.tip(sheet, R.drawable.ic_shield, "跨网直连", "默认仅允许 P2P 直连，无需连接同一 Wi-Fi。点首页顶部的盾牌可调整连接设置。");
         ui.tip(sheet, R.drawable.ic_fullscreen, "全屏与手势", "连接后双指轻点显示工具栏，双指捏合缩放，按返回键退出全屏。");
     }
 
@@ -297,7 +334,7 @@ final class HomeView extends FrameLayout {
                 WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
 
-    static View progress(Ui ui, String name) {
+    static View progress(Ui ui, String name, boolean allowRelay) {
         LinearLayout body = ui.column();
         body.setBackgroundColor(ui.page);
         body.setGravity(Gravity.CENTER);
@@ -305,7 +342,8 @@ final class HomeView extends FrameLayout {
         ProgressBar ring = new ProgressBar(ui.app);
         body.addView(ring, ui.dp(52), ui.dp(52));
         ui.gap(body, 28);
-        body.addView(ui.text(name == null ? "正在配对…" : "正在连接…", 24, ui.ink, true), WRAP_CONTENT, WRAP_CONTENT);
+        body.addView(ui.text(name == null ? "正在配对…" : allowRelay ? "正在连接…" : "正在建立 P2P 直连…",
+                24, ui.ink, true), WRAP_CONTENT, WRAP_CONTENT);
         ui.gap(body, 10);
         TextView detail = ui.text(name == null ? "请留意电脑上的共享授权提示" : name, 15, ui.muted, false);
         detail.setGravity(Gravity.CENTER);

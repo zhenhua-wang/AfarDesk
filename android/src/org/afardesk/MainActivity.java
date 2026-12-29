@@ -156,22 +156,32 @@ public class MainActivity extends Activity {
         boolean allowRelay = hosts.allowRelay();
         session = new Connection(new AutoLink(this), allowRelay);
         Connection link = session;
-        show(HomeView.progress(ui, pairing ? null : hosts.name(code)));
-        new Thread(() -> stream(link, code), "afardesk-stream").start();
+        show(HomeView.progress(ui, pairing ? null : hosts.name(code), allowRelay));
+        new Thread(() -> stream(link, code, allowRelay), "afardesk-stream").start();
     }
 
-    private void stream(Connection link, String code) {
+    private void stream(Connection link, String code, boolean allowRelay) {
         boolean pairing = Connection.isInvitation(code);
         String result = pairing ? "配对失败，请扫描电脑上最新的二维码" : "凭据不可用，请移除后重新配对";
         try (Connection c = link) {
             String credential = pairing ? code : hosts.load(code);
             if (!pairing) result = "无法连接，请检查电脑共享状态和两端网络";
+            if (!allowRelay) result = "未能直连。请检查网络、电脑共享状态，并确保两端已更新。";
             boolean control = c.open(credential, hosts::save);
             String id = Hosts.idOf(credential);
             result = "连接已结束";
             BitmapFactory.Options opts = new BitmapFactory.Options();
+            int previousRoute = -1;
             while (true) {
                 int size = c.readFrame();
+                int route = c.route();
+                if (route != previousRoute) {
+                    previousRoute = route;
+                    runOnUiThread(() -> {
+                        if (session == link && page instanceof DesktopView)
+                            ((DesktopView) page).route(route);
+                    });
+                }
                 if (size == 0) continue;
                 Bitmap bmp = decodeFrame(c.jpeg(), size, opts);
                 if (bmp == null) break;
@@ -180,7 +190,7 @@ public class MainActivity extends Activity {
                     if (session == link) {
                         if (!(page instanceof DesktopView)) {
                             hosts.connected(id);
-                            show(new DesktopView(ui, hosts.name(id), control ? link : null, pairing));
+                            show(new DesktopView(ui, hosts.name(id), control ? link : null, pairing, route));
                         }
                         ((DesktopView) page).present(bmp);
                     }
@@ -188,10 +198,13 @@ public class MainActivity extends Activity {
                 });
                 shown.await();
             }
+        } catch (Connection.RelayDisabled blocked) {
+            result = "这台电脑使用自建中继。请在两端关闭「仅 P2P 直连」后重试。";
         } catch (Exception ignored) {
             // Keep scanned invitations and saved credentials out of logs.
         } finally {
-            String message = result;
+            String message = link.route() == Connection.NO_DIRECT ?
+                    "P2P 直连不可用，已停止连接。没有通过中继传输画面或操作。" : result;
             runOnUiThread(() -> {
                 if (session == link) home(message);
                 else if (pairing && page instanceof HomeView) ((HomeView) page).refresh();
