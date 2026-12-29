@@ -7,7 +7,7 @@ A fast, lightweight, open-source remote desktop application for Linux, with nati
 Scan a QR code on Android or exchange a one-time invitation between two Linux computers. Save the computer once and reconnect across networks over a direct P2P path. On Linux, open the remote desktop or launch your system terminal without entering an IP address or an SSH command.
 
 <p align="center">
-  <img src="docs/images/linux.png" alt="AfarDesk on Linux with the background service running and a paired phone" width="71%">
+  <img src="docs/images/linux.png" alt="AfarDesk on Linux with separate groups for outgoing and incoming access" width="71%">
   <img src="docs/images/android.png" alt="The same computer saved as Studio-Linux on Android" width="24%">
 </p>
 
@@ -19,10 +19,10 @@ Scan a QR code on Android or exchange a one-time invitation between two Linux co
 
 For two Linux computers, go to [computer pairing](#pair-two-linux-computers). For a phone, start with the [Linux build and Android APK](#build-from-source). The interface currently uses Simplified Chinese.
 
-1. **On Linux**, run `./build/afardesk` from the project root. The first launch displays a QR code. If you already have saved computers, choose **添加设备 → 添加手机** (Add device → Add phone). Keep the code private. It refreshes every two minutes.
-2. **Choose access before scanning.** Open **共享设置** (Sharing settings) on the phone card. Viewing is the default. Turn on **允许远程控制** for mouse and keyboard input. Enable **记住共享授权** to ask the desktop to remember the grant.
+1. **On Linux**, run `./build/afardesk` from the project root. The first launch displays a QR code. If you already have paired computers, choose **添加设备 → 用手机连接本机** (Add device → Connect a phone to this computer). Keep the code private. It refreshes every two minutes.
+2. **Choose access before scanning.** Open **共享设置** (Sharing settings) beside the QR code. After pairing, use **⋯ → 共享设置** on the phone row. Viewing is the default. Turn on **允许远程控制** for mouse and keyboard input. Enable **记住共享授权** to ask the desktop to remember the grant.
 3. **On Android**, install `android/build/AfarDesk-debug.apk`. Tap **扫码添加电脑** (Add computer), allow camera access and scan the code. On Wayland, select a monitor and approve the system prompt. X11 shares the full X screen.
-4. **For future connections**, start **远程桌面** (Remote desktop) on Linux and click **授权手机访问** (Authorize phone) if shown. Enable **登录后启动桌面服务** to start it on future graphical logins. On the phone, tap **连接** under **我的电脑**.
+4. **For future connections**, turn on **本机服务 → 远程桌面** (Local services → Remote desktop) on Linux and click **授权手机访问** (Authorize phone) if shown. Enable **启动设置 → 登录后启动桌面服务** to start it on future graphical logins. On the phone, tap **连接** under **我的电脑**.
 
 One phone can save several computers. Tap **…** on a computer's card to rename or remove it. Each computer accepts one paired phone. A saved pairing survives disconnects and restarts. The phone needs the computer to have an active graphical login and either the remote desktop service or a foreground sharing session.
 
@@ -30,19 +30,24 @@ One phone can save several computers. Tap **…** on a computer's card to rename
 
 Use the [Linux build](#linux) on both computers. Run `./build/afardesk` as your regular user and open **我的设备** (My devices).
 
-1. **On the host**, start **远程桌面** (Remote desktop), **远程终端** (Remote terminal) or both. Choose **邀请电脑** (Invite computer). Select the permissions you want to grant. Mouse and keyboard control and terminal access each require explicit opt-in. To grant both in one pairing, start both services first.
-2. **On the controller**, choose **添加设备 → 添加电脑** (Add device → Add computer) and paste the invitation shared through a trusted channel. The invitation is single-use and expires after two minutes. Check that both screens show the same six digits, then click **确认授权** on the host.
-3. **Reconnect from the saved card** with **远程桌面** (Remote desktop, F11 for fullscreen) or **打开终端** (Open terminal). Type `exit` to leave the shell. Closing the dashboard leaves the host service running.
+1. **On the host**, start the services you need and choose **添加设备 → 邀请电脑访问本机** (Add device → Invite a computer to access this one). Select desktop viewing, mouse and keyboard control, or terminal access. Control requires desktop viewing. You can grant terminal access independently.
+2. **On the controller**, choose **添加设备 → 连接其他电脑** (Add device → Connect to another computer) and paste the invitation shared through a trusted channel. It works once and expires after two minutes. Verify that both screens show the same six digits and proposed permissions, then click **确认授权** on the host.
+3. **Reconnect** under **本机访问对方** (This computer connects to others). Each row shows the actions granted during pairing. Choose **查看桌面** (View desktop), **控制桌面** (Control desktop) or **打开终端** (Open terminal). Press F11 to toggle fullscreen or type `exit` to leave the shell. Closing the dashboard leaves the host service running.
 
-<p align="center"><img src="docs/images/computers.png" alt="Saved computers and the permissions granted to other computers" width="760"></p>
+<p align="center"><img src="docs/images/computers.png" alt="Dark theme with permission summaries and desktop and terminal actions" width="760"></p>
 
 **Terminal access grants command execution and file access as your Linux user.** Grant it only to a trusted computer. Both computers need `ssh-keygen`. The controller needs `ssh` and a terminal emulator. The host needs [OpenSSH sshd](https://man.openbsd.org/sshd.8) with support for public-key login as an ordinary user. AfarDesk launches a per-connection server over the direct stream, pins the SSH host key during pairing and keeps keys separate from `~/.ssh`. Leave the system SSH service and TCP port 22 closed if you don't otherwise use them. To choose a terminal, run `TERMINAL=kitty ./build/afardesk` with a single executable name or path.
 
 The terminal unit uses [`NoNewPrivileges=yes`](https://man7.org/linux/man-pages/man5/systemd.exec.5.html). Commands that rely on setuid to elevate privileges, including typical `sudo` installations, will not work in this shell.
 
-**For access before graphical login**, enable **远程终端** and choose **终端开机可用 → 设置** on the host. This enables [systemd lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html) for the **whole user account**. Other user services can start at boot and continue after logout. Stopping the terminal service leaves account lingering unchanged. The network, executable and home directory must be available. An encrypted home may require unlocking first. The desktop still requires a graphical login. Wayland may ask you to select a monitor again without changing the computer pairing.
+**For access before graphical login**, enable **远程终端** and choose **启动设置 → 终端开机可用 → 设置** on the host. This enables [systemd lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html) for the **whole user account**. Other user services can start at boot and continue after logout. Stopping the terminal service leaves account lingering unchanged. The network, executable and home directory must be available. An encrypted home may require unlocking first. The desktop still requires a graphical login. Wayland may ask you to select a monitor again without changing the computer pairing.
 
-**Manage access** in **已授权的电脑** on the host. **断开** ends the current connections for that device. The trash icon revokes the grant. Removing a saved computer on the controller deletes its local copy. The host allows one computer desktop and one terminal at a time. Each service can be stopped independently. Stopping either one preserves pairings and leaves the other running.
+**我的设备** (My devices) groups pairings by direction. Each name has a short access summary. Click **⋯** to inspect desktop viewing, keyboard and mouse control, and terminal access separately. Two-way access requires separate grants. When names match, check the direction and pairing ID before removing a record.
+
+- **本机访问对方** shows the access the other computer granted you at pairing time. **⋯ → 移除记录** removes the saved credentials from this computer only.
+- **对方访问本机** shows what a phone or computer can do here. **断开连接** ends a session and keeps the pairing. **⋯ → 撤销授权** ends access and revokes that computer grant. A phone marked **等待授权** is paired but still needs a restorable sharing grant.
+
+The host accepts one computer desktop and one terminal at a time. Stopping either service preserves pairings and leaves the other service running.
 
 Use `systemctl --user status afardesk.service afardesk-terminal.service` to check both units. Keep a source build in place while enabled. Without systemd, run `./build/afardesk-host --desktop-service` and/or `./build/afardesk-host --terminal-service` in separate terminals. Press Ctrl+C to stop either process.
 
@@ -141,10 +146,10 @@ This option replaces the computer's clipboard with the **entire text commit** if
 | Linux control | Effect |
 | --- | --- |
 | **临时共享屏幕** | Share while the window is open. Useful when the desktop cannot save permission. |
-| **结束本次共享** | Disconnect the viewer and wait for the next connection. |
-| **停止服务** | Stop accepting connections. Keep the pairing. |
-| **登录后启动桌面服务** | Start the desktop service on future graphical logins. This switch is independent of the current session. |
-| **解除手机配对** | Use the trash icon on the phone card to revoke its credential. Stop desktop sharing first. |
+| **断开连接** | End the current session and keep the pairing available for reconnection. |
+| **本机服务** | Switch off **远程桌面** or **远程终端** to stop that service and keep the pairings. |
+| **启动设置 → 登录后启动桌面服务** | Start the desktop service on future graphical logins. This switch is independent of the current session. |
+| **⋯ → 解除配对** | Stop phone sharing or the desktop service, then use this action on the phone row to revoke its credential. |
 
 <details>
 <summary>Manage the service from a terminal</summary>
