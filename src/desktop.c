@@ -7,6 +7,7 @@
 #define ASSETS "/org/afardesk/"
 
 static void theme(GtkWidget *window) {
+    gtk_icon_theme_add_resource_path(gtk_icon_theme_get_default(), ASSETS "icons");
     GdkRGBA color;
     gtk_style_context_get_color(gtk_widget_get_style_context(window), GTK_STATE_FLAG_NORMAL, &color);
     gboolean dark = color.red + color.green + color.blue > 1.5;
@@ -55,7 +56,7 @@ static GtkWidget *header_menu(Desktop *ui, const char *symbol, const char *title
     GtkWidget *menu = style(style(gtk_menu_button_new(), "minor"), "quiet");
     GtkWidget *line = row(7);
     pack(line, icon(symbol, 16), FALSE);
-    pack(line, gtk_label_new(title), FALSE);
+    pack(line, label(title, NULL), FALSE);
     gtk_container_add(GTK_CONTAINER(menu), line);
     gtk_widget_set_valign(menu, GTK_ALIGN_CENTER);
     gtk_header_bar_pack_end(GTK_HEADER_BAR(bar), menu);
@@ -68,9 +69,9 @@ static void ssh_menu(Desktop *ui) {
     gtk_box_set_spacing(GTK_BOX(form), 12);
     inset(form, 18, 18);
     pack(form, label(T(connect_title), "heading"), FALSE);
-    ui->address = pack(form, gtk_entry_new(), FALSE);
+    ui->address = pack(form, text_entry(), FALSE);
     gtk_entry_set_placeholder_text(GTK_ENTRY(ui->address), T(ssh_host));
-    ui->password = pack(form, gtk_entry_new(), FALSE);
+    ui->password = pack(form, text_entry(), FALSE);
     gtk_entry_set_placeholder_text(GTK_ENTRY(ui->password), T(session_code));
     gtk_entry_set_visibility(GTK_ENTRY(ui->password), FALSE);
     gtk_entry_set_max_length(GTK_ENTRY(ui->password), 8);
@@ -202,7 +203,7 @@ static GtkWidget *device_menu(Desktop *ui) {
     GtkWidget *add = style(gtk_menu_button_new(), "blue");
     GtkWidget *title = row(7);
     pack(title, icon("list-add-symbolic", 16), FALSE);
-    pack(title, gtk_label_new(T(add_device)), FALSE);
+    pack(title, label(T(add_device), NULL), FALSE);
     gtk_container_add(GTK_CONTAINER(add), title);
     GtkWidget *menu = style(gtk_popover_new(add), "desk-popover");
     GtkWidget *choices = column(4);
@@ -214,7 +215,7 @@ static GtkWidget *device_menu(Desktop *ui) {
     ui->add_phone = pack(choices, style(gtk_button_new(), "choice"), FALSE);
     GtkWidget *phone = row(7);
     pack(phone, icon("phone-symbolic", 16), FALSE);
-    ui->phone_action = pack(phone, gtk_label_new(T(add_phone)), FALSE);
+    ui->phone_action = pack(phone, label(T(add_phone), NULL), FALSE);
     gtk_container_add(GTK_CONTAINER(ui->add_phone), phone);
     g_signal_connect_swapped(ui->add_pc, "clicked", G_CALLBACK(gtk_popover_popdown), menu);
     g_signal_connect_swapped(ui->invite_pc, "clicked", G_CALLBACK(gtk_popover_popdown), menu);
@@ -227,7 +228,7 @@ static GtkWidget *device_menu(Desktop *ui) {
 static GtkWidget *device_group(GtkWidget *list, GtkWidget **group, const char *title, gboolean incoming) {
     *group = pack(list, column(9), FALSE);
     GtkWidget *heading = pack(*group, row(7), FALSE);
-    GtkWidget *arrow = label(incoming ? "↙" : "↗", "arrow");
+    GtkWidget *arrow = icon("afardesk-arrow-symbolic", 14);
     pack(heading, style(arrow, incoming ? "incoming" : "outgoing"), FALSE);
     pack(heading, label(title, "direction"), FALSE);
     return pack(*group, style(column(0), "panel"), FALSE);
@@ -306,7 +307,7 @@ static void settings(Desktop *ui) {
     ui->options = gtk_dialog_new_with_buttons(T(sharing_settings), GTK_WINDOW(ui->window),
         GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT | GTK_DIALOG_USE_HEADER_BAR,
         T(done), GTK_RESPONSE_CLOSE, NULL);
-    style(ui->options, "afardesk");
+    style_dialog(ui->options);
     gtk_window_set_resizable(GTK_WINDOW(ui->options), FALSE);
     g_signal_connect_swapped(ui->settings_btn, "clicked", G_CALLBACK(gtk_window_present), ui->options);
     g_signal_connect_swapped(ui->options, "response", G_CALLBACK(gtk_widget_hide), ui->options);
@@ -348,7 +349,7 @@ static void settings(Desktop *ui) {
     gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(ui->transport), T(custom_relay));
     gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(ui->transport), T(share_ssh));
     gtk_widget_set_tooltip_text(ui->transport, T(automatic_hint));
-    ui->relay = pack(content, gtk_entry_new(), FALSE);
+    ui->relay = pack(content, text_entry(), FALSE);
     gtk_entry_set_placeholder_text(GTK_ENTRY(ui->relay), T(relay_address));
     gtk_widget_set_margin_bottom(ui->relay, 9);
     gtk_widget_show_all(gtk_dialog_get_content_area(GTK_DIALOG(ui->options)));
@@ -368,10 +369,13 @@ void desktop_path(Desktop *ui, SessionPath path, gboolean waiting) {
 }
 
 gboolean desktop_confirm(const Desktop *ui, const char *title, const char *detail, const char *accept) {
-    GtkWidget *dialog = gtk_message_dialog_new(GTK_WINDOW(ui->window), GTK_DIALOG_MODAL,
+    // The markup constructor escapes %s and leaves title sizing and weight to CSS.
+    GtkWidget *dialog = gtk_message_dialog_new_with_markup(GTK_WINDOW(ui->window), GTK_DIALOG_MODAL,
         GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE, "%s", title);
+    style(gtk_message_dialog_get_message_area(GTK_MESSAGE_DIALOG(dialog)), "message");
     gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog), "%s", detail);
     gtk_dialog_add_buttons(GTK_DIALOG(dialog), T(cancel), GTK_RESPONSE_CANCEL, accept, GTK_RESPONSE_OK, NULL);
+    style_dialog(dialog);
     int response = gtk_dialog_run(GTK_DIALOG(dialog));
     gtk_widget_destroy(dialog);
     return response == GTK_RESPONSE_OK;

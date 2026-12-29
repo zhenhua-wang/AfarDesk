@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "desktop.h"
+#include "widgets.h"
 #include "computers.h"
 #include "pc-ui.h"
 #include "qr.h"
@@ -153,7 +154,7 @@ static void render(void) {
     gtk_widget_set_visible(ui.share, !running || host || in_call);
     gtk_widget_set_sensitive(ui.share, !stopping && (!busy || authorizing) && (checked_service || host) &&
                              (!blocked || host || in_call));
-    gtk_button_set_label(GTK_BUTTON(ui.share), stopping || action == SERVICE_DISCONNECT ? T(ending) :
+    set_button_text(GTK_BUTTON(ui.share), stopping || action == SERVICE_DISCONNECT ? T(ending) :
         in_call ? T(disconnect) :
         authorizing ? T(cancel_access) : offering ? T(cancel_pairing) : host ? T(stop_sharing) :
         !paired && !ssh_mode ? T(show_qr) : ssh_mode ? T(start_ssh) :

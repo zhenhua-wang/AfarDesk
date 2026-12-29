@@ -61,7 +61,7 @@ static GtkWidget *dialog(const char *title, const char *action, GtkWidget **cont
     GtkWidget *d = gtk_dialog_new_with_buttons(title, GTK_WINDOW(ui.desk->window),
         GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT, T(cancel), GTK_RESPONSE_CANCEL,
         action, GTK_RESPONSE_OK, NULL);
-    style(d, "afardesk");
+    style_dialog(d);
     style(gtk_dialog_get_widget_for_response(GTK_DIALOG(d), GTK_RESPONSE_OK), "blue");
     gtk_window_set_resizable(GTK_WINDOW(d), FALSE);
     *content = pack(gtk_dialog_get_content_area(GTK_DIALOG(d)), style(column(12), "panel"), TRUE);
@@ -79,7 +79,7 @@ static GtkWidget *description(GtkWidget *box, const char *text) {
 static void copy_code(GtkButton *button, gpointer entry) {
     gtk_clipboard_set_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD),
                            gtk_entry_get_text(GTK_ENTRY(entry)), -1);
-    gtk_button_set_label(button, T(copied));
+    set_button_text(button, T(copied));
 }
 
 typedef struct {
@@ -178,7 +178,7 @@ static void pairing(Pairing *p) {
     p->heading = pack(section, label(p->hosting ? T(one_time_code) : T(establishing), "heading"), FALSE);
     p->info = description(section, p->hosting ? T(generating_invite) : T(verifying));
     p->code_line = pack(section, row(10), FALSE);
-    p->code = pack(p->code_line, gtk_entry_new(), TRUE);
+    p->code = pack(p->code_line, text_entry(), TRUE);
     gtk_editable_set_editable(GTK_EDITABLE(p->code), FALSE);
     gtk_entry_set_visibility(GTK_ENTRY(p->code), FALSE);
     GtkWidget *copy = pack(p->code_line, button(T(copy_invite), "aux"), FALSE);
@@ -216,7 +216,7 @@ static void add_computer(void) {
     inset(content, 22, 22);
     pack(content, label(T(enter_invite), "heading"), FALSE);
     description(content, T(invite_help));
-    GtkWidget *entry = pack(content, gtk_entry_new(), FALSE);
+    GtkWidget *entry = pack(content, text_entry(), FALSE);
     gtk_entry_set_placeholder_text(GTK_ENTRY(entry), T(paste_invite));
     gtk_entry_set_visibility(GTK_ENTRY(entry), FALSE);
     gtk_entry_set_activates_default(GTK_ENTRY(entry), TRUE);
@@ -447,8 +447,8 @@ static void update_status(void) {
     gtk_widget_set_tooltip_text(desk->invite_pc, ui.desktop.ready || ui.terminal.ready ?
         T(choose_hint) : T(start_first));
     gtk_widget_set_sensitive(desk->linger_btn, !ui.busy && (ui.enabled || ui.lingering));
-    gtk_button_set_label(GTK_BUTTON(desk->linger_btn), !ui.lingering ? T(configure) :
-                         ui.enabled ? T(enabled) : T(linger_only));
+    set_button_text(GTK_BUTTON(desk->linger_btn), !ui.lingering ? T(configure) :
+                    ui.enabled ? T(enabled) : T(linger_only));
     gtk_widget_set_tooltip_text(desk->linger_btn, ui.enabled ? T(linger_hint) :
         ui.lingering ? T(linger_enabled_hint) : T(start_terminal_first));
 }

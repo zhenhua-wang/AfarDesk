@@ -4,6 +4,7 @@
     <file>desktop.css</file>
     <file>dark.css</file>
     <file>afardesk.svg</file>
+    <file alias="icons/scalable/actions/afardesk-arrow-symbolic.svg">arrow-symbolic.svg</file>
     <file>horizon.webp</file>
   </gresource>
 </gresources>

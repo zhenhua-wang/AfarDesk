@@ -66,6 +66,17 @@ static void switch_language(Language language) {
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(ui.language_menu), TRUE);
     gtk_button_clicked(GTK_BUTTON(ui.languages[language]));
     g_assert_cmpint(language_preference(), ==, language);
+#if PANGO_VERSION_CHECK(1, 44, 0)
+    // Rebuilding the UI also replaces the entry and the share button's label.
+    GtkWidget *share = gtk_bin_get_child(GTK_BIN(ui.share));
+    PangoLayout *layouts[] = {
+        gtk_label_get_layout(GTK_LABEL(ui.status)),
+        gtk_entry_get_layout(GTK_ENTRY(ui.address)),
+        gtk_label_get_layout(GTK_LABEL(share)),
+    };
+    for (guint i = 0; i < G_N_ELEMENTS(layouts); i++)
+        g_assert_false(pango_context_get_round_glyph_positions(pango_layout_get_context(layouts[i])));
+#endif
 }
 
 static void check_access(void) {
