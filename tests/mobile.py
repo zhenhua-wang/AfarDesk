@@ -24,6 +24,7 @@ def process(*cmd, env=None):
 
 with tempfile.TemporaryDirectory() as tmp:
     os.environ['XDG_CONFIG_HOME'] = tmp
+    os.environ['XDG_RUNTIME_DIR'] = tmp
     os.environ['XDG_SESSION_TYPE'] = 'x11'
     for key in ('DISPLAY', 'WAYLAND_DISPLAY', 'AFARDESK_RELAY'):
         os.environ.pop(key, None)
@@ -117,6 +118,16 @@ with tempfile.TemporaryDirectory() as tmp:
                         assert host.stdout.readline().strip() == 'relay'
                         assert host.stdout.readline().strip() == 'waiting'
                         assert maps.read_text().count('/SYSV') == baseline, 'Leaked X11 frame'
+                # The desktop service must also resume the original phone
+                # credential. No computer invitation or terminal is needed.
+                with process(sys.argv[1], '--desktop-service', env=env) as desktop:
+                    assert desktop.stdout.readline().strip() == 'waiting'
+                    assert desktop.stdout.readline().strip() == 'waiting'
+                    phone('resume')
+                    assert desktop.stdout.readline().strip() == 'relay'
+                    assert desktop.stdout.readline().strip() == 'waiting'
+                    assert not (Path(tmp) / 'afardesk/terminal.sock').exists()
+                    assert not (Path(tmp) / 'afardesk/computers/identity').exists()
         png.unlink()
         with process(*cmd) as host:
             while host.stdout.readline().strip() == 'retrying':

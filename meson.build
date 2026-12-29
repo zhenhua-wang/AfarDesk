@@ -47,7 +47,9 @@ xkb = dependency('xkbcommon')
 host_deps += [xkb, dependency('x11-xcb'), dependency('xkbcommon-x11')]
 input_sources = ['src/keyboard.c', 'src/wayland-input.c']
 computer_protocol = ['src/computers.c', 'src/pc-protocol.c']
+computer_sources = computer_protocol + ['src/pc-client.c', 'src/pc-server.c']
 host = executable('afardesk-host', 'src/host.c', 'src/mobile.c', 'src/pairing.c', 'src/x11-paste.c', input_sources,
+  computer_sources,
   c_args: host_args + ei_args,
   link_with: net, link_args: host_link_args, dependencies: host_deps + [gtk], install: true)
 install_data('afardesk.desktop', install_dir: get_option('datadir') / 'applications')

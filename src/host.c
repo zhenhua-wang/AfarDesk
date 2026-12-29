@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "mobile.h"
+#include "computers.h"
 #include "pairing.h"
 #include "wayland-input.h"
 #include "keyboard.h"
@@ -17,9 +18,11 @@
 #include <sys/random.h>
 #include <unistd.h>
 #include <arpa/inet.h>
+#include <sys/socket.h>
 
 static GMainLoop *loop;
 static const char *relay;
+static const char *computer;
 static int width, height;
 static GKeyFile *phone;
 static ShareMode sharing;
@@ -182,24 +185,36 @@ static void release_input(rfbClientPtr client) {
 }
 
 static enum rfbNewClientAction accept_client(rfbClientPtr client) {
+    if (computer) {
+        if (authenticated || client->sock != 3) return RFB_CLIENT_REFUSE;
+        authenticated = client;
+        client->viewOnly = !control;
+    }
     client->clientGoneHook = release_input;
     return RFB_CLIENT_ACCEPT;
 }
 
-static gboolean listen_local(int w, int h) {
-    guint8 random[8];
-    if (getrandom(random, sizeof random, 0) != sizeof random) return fail(HOST_FAILED, "Random source unavailable");
-    for (int i = 0; i < 8; i++) code[i] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[random[i] & 31];
+static gboolean start_viewer(int w, int h) {
     screen = rfbGetScreen(NULL, NULL, w, h, 8, 3, 4);
     if (!screen) return fail(HOST_CAPTURE, "Cannot allocate screen");
     screen->frameBuffer = g_malloc0_n(h, screen->paddedWidthInBytes);
     screen->desktopName = "AfarDesk";
-    screen->listenInterface = htonl(INADDR_LOOPBACK);
-    screen->port = 5908;
     screen->ipv6port = 0;
-    screen->passwordCheck = authenticate;
-    screen->authPasswdData = passwords;
-    screen->authPasswdFirstViewOnly = 1;
+    if (computer) {
+        // Only the authenticated, already-connected Unix stream. No TCP listener.
+        screen->inetdSock = 3;
+        screen->port = 0;
+    } else {
+        guint8 random[8];
+        if (getrandom(random, sizeof random, 0) != sizeof random)
+            return fail(HOST_FAILED, "Random source unavailable");
+        for (int i = 0; i < 8; i++) code[i] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[random[i] & 31];
+        screen->listenInterface = htonl(INADDR_LOOPBACK);
+        screen->port = 5908;
+        screen->passwordCheck = authenticate;
+        screen->authPasswdData = passwords;
+        screen->authPasswdFirstViewOnly = 1;
+    }
     screen->neverShared = TRUE;
     screen->dontDisconnect = TRUE;
     screen->newClientHook = accept_client;
@@ -211,6 +226,7 @@ static gboolean listen_local(int w, int h) {
     screen->serverFormat.greenShift = 8;
     screen->serverFormat.blueShift = 0;
     rfbInitServer(screen);
+    if (computer) return TRUE;
     if (screen->listenSock < 0) return fail(HOST_PORT, "127.0.0.1:5908 unavailable");
     g_print("%s\n", code);
     fflush(stdout);
@@ -267,7 +283,7 @@ static gboolean tick(gpointer unused G_GNUC_UNUSED) {
                 .keyboard = control && (display || (input && wayland_input_can_type(input))) ? mobile_keyboard : NULL});
             return G_SOURCE_REMOVE;
         }
-        if (!screen && !listen_local(width, height)) return FALSE;
+        if (!screen && !start_viewer(width, height)) return FALSE;
         if (!gst_video_frame_map(&frame, &info, gst_sample_get_buffer(sample), GST_MAP_READ))
             return fail(HOST_CAPTURE, "Cannot read capture buffer");
         update(&frame);
@@ -374,6 +390,15 @@ static void started(GObject *obj, GAsyncResult *result, gpointer unused G_GNUC_U
     g_autoptr(GVariant) properties = NULL;
     g_variant_get_child(streams, 0, "(u@a{sv})", &node, &properties);
     if (control) coordinates = pointer_space(properties, g_getenv("XDG_CURRENT_DESKTOP"));
+    if (computer) {
+        g_autofree char *path = pc_device_path(PC_GUEST, computer, ".restore");
+        g_autofree char *token = xdp_session_get_restore_token(session);
+        if (token && *token && !g_file_set_contents_full(path, token, -1,
+            G_FILE_SET_CONTENTS_CONSISTENT | G_FILE_SET_CONTENTS_DURABLE, 0600, NULL)) {
+            fail(HOST_CONFIG, "Cannot save computer display permission");
+            return;
+        }
+    }
     if (phone) {
         g_autofree char *token = sharing == MANUAL ? NULL : xdp_session_get_restore_token(session);
         if (authorize_only && (!token || !*token)) {
@@ -487,6 +512,10 @@ static void capture_wayland(void) {
     // were requested. Only a deliberate local renewal prompts for a new grant.
     g_autofree char *token = phone && !renew_keyboard ?
         g_key_file_get_string(phone, "auto", "restore", NULL) : NULL;
+    if (computer) {
+        g_autofree char *path = pc_device_path(PC_GUEST, computer, ".restore");
+        g_file_get_contents(path, &token, NULL, NULL);
+    }
     if (control) {
         XdpDeviceType devices = XDP_DEVICE_POINTER | XDP_DEVICE_KEYBOARD;
         source_filter = g_dbus_connection_add_filter(bus, source_options, g_object_ref(portal), g_object_unref);
@@ -578,9 +607,24 @@ static gboolean parse_options(int argc, char **argv) {
 }
 
 int main(int argc, char **argv) {
+    signal(SIGPIPE, SIG_IGN);
+    if (argc > 1 && (!strcmp(argv[1], "--desktop-service") ||
+        (g_str_has_prefix(argv[1], "--pc-") && strcmp(argv[1], "--pc-desktop"))))
+        return pc_command(argc, argv);
+    if (argc == 3 && !strcmp(argv[1], "--pc-desktop")) {
+        struct sockaddr_storage addr;
+        socklen_t size = sizeof addr;
+        g_autoptr(GKeyFile) guest = pc_load(PC_GUEST, argv[2]);
+        if (!guest || getpeername(3, (struct sockaddr *)&addr, &size) || addr.ss_family != AF_UNIX)
+            return HOST_CONFIG;
+        int access = g_key_file_get_integer(guest, "device", "access", NULL);
+        if (!(access & PC_VIEW)) return HOST_PERMISSION;
+        computer = argv[2];
+        control = (access & PC_CONTROL) != 0;
+        sharing = REMEMBER;
+    }
     XInitThreads();
     gst_init(NULL, NULL);
-    signal(SIGPIPE, SIG_IGN);
     service = argc == 2 && !strcmp(argv[1], "--service");
     g_autofree char *saved_relay = NULL;
     if (service) {
@@ -595,7 +639,7 @@ int main(int argc, char **argv) {
         }
         sharing = RESUME;
         control = g_key_file_get_boolean(saved, "auto", "control", NULL);
-    } else if (!parse_options(argc, argv)) return HOST_USAGE;
+    } else if (!computer && !parse_options(argc, argv)) return HOST_USAGE;
     int lock_fd = -1;
     if (relay) {
         phone = g_key_file_new();

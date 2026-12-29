@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 [Unit]
-Description=AfarDesk desktop access for the paired phone
+Description=AfarDesk remote desktop for phones and computers
 PartOf=graphical-session.target
 After=graphical-session-pre.target
 
 [Service]
 Type=exec
-NotifyAccess=main
-ExecStart="@HOST_PATH@" --service
+NotifyAccess=all
+ExecStart="@HOST_PATH@" --desktop-service
 UMask=0077
 NoNewPrivileges=yes
 # Only retry HOST_NETWORK. Respect revoked access and explicit stops.
