@@ -62,7 +62,28 @@ static GtkWidget *open_details(GtkWidget *row) {
     g_assert_not_reached();
 }
 
+static void switch_language(Language language) {
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(ui.language_menu), TRUE);
+    gtk_button_clicked(GTK_BUTTON(ui.languages[language]));
+    g_assert_cmpint(language_preference(), ==, language);
+}
+
 static void check_access(void) {
+    GtkWidget *window = ui.window;
+    gtk_entry_set_text(GTK_ENTRY(ui.address), "demo");
+    message(MSG_unpaired);
+    switch_language(LANG_ENGLISH);
+    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(ui.status)), ==, T(unpaired));
+    g_assert_true(ui.window == window);
+    g_assert_nonnull(find_text(ui.home, "My devices"));
+    g_assert_nonnull(find_text(ui.outgoing, "Computers I can access"));
+    g_assert_nonnull(find_text(ui.incoming, "Access to this computer"));
+    assert_permission(ui.phone_menu, "Terminal access", "Not supported");
+    g_assert_true(checked(ui.allow) && checked(ui.remember) && checked(ui.direct));
+    switch_language(LANG_SYSTEM);
+    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(ui.status)), ==, T(unpaired));
+    g_assert_cmpstr(gtk_entry_get_text(GTK_ENTRY(ui.address)), ==, "demo");
+    g_assert_nonnull(find_text(ui.home, "我的设备"));
     g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(ui.count)), ==, "3");
     g_assert_true(gtk_widget_is_ancestor(ui.phone_card, ui.incoming));
     g_assert_true(gtk_widget_get_visible(ui.phone_divider));
@@ -233,7 +254,7 @@ static gboolean check_portal_error(gpointer unused G_GNUC_UNUSED) {
         g_assert_nonnull(host);
     }
     if (host) return G_SOURCE_CONTINUE;
-    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(ui.status)), ==, host_message(HOST_PORTAL_MODES));
+    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(ui.status)), ==, T(host_modes));
     g_assert_true(gtk_widget_get_sensitive(ui.share));
     gtk_main_quit();
     return G_SOURCE_REMOVE;
@@ -257,6 +278,14 @@ static gboolean check_pairing(gpointer unused G_GNUC_UNUSED) {
         if (!gtk_widget_get_visible(ui.qr_image)) return G_SOURCE_CONTINUE;
         g_assert_nonnull(gtk_image_get_pixbuf(GTK_IMAGE(ui.qr_image)));
         if (!changed_policy) {
+            GSubprocess *process = host;
+            GdkPixbuf *qr = gtk_image_get_pixbuf(GTK_IMAGE(ui.qr_image));
+            switch_language(LANG_ENGLISH);
+            g_assert_true(host == process && offering && !stopping);
+            g_assert_true(gtk_image_get_pixbuf(GTK_IMAGE(ui.qr_image)) == qr);
+            g_assert_nonnull(find_text(ui.phone_card, "Proposed · View only"));
+            switch_language(LANG_SYSTEM);
+            g_assert_true(host == process && offering && !stopping);
             changed_policy = TRUE;
             gtk_switch_set_active(GTK_SWITCH(ui.direct), FALSE);
             g_assert_true(stopping);
@@ -296,6 +325,7 @@ static gboolean check_frame(gpointer unused G_GNUC_UNUSED) {
 }
 
 int main(int argc, char **argv) {
+    g_setenv("LANGUAGE", "zh_CN", TRUE);
     test_code = g_getenv("TEST_CODE");
     GSourceFunc check = test_code ? check_frame : check_pairing;
     if (g_getenv("TEST_PORTAL")) check = check_portal_error;

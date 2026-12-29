@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "i18n.h"
 #include "afarnet.h"
 #include "pc-protocol.h"
 #include <gio/gunixinputstream.h>
@@ -124,15 +125,15 @@ static int connect_pc(const char *id, char action) {
     int fd;
     g_autoptr(AfarDial) peer = dial(&target, &request, &fd);
     if (!peer) {
-        fprintf(stderr, "AfarDesk: 无法建立 P2P 直连，请确认对方在线并已开启「%s」。\n",
-                action == 'T' ? "远程终端" : "远程桌面");
+        fprintf(stderr, T(cli_connect_failed),
+                action == 'T' ? T(terminal) : T(desktop));
         return 4;
     }
     char answer;
     if (!read_exact(fd, &answer, 1) || answer != 'Y') {
         fprintf(stderr, "AfarDesk: %s\n", action == 'T' ?
-                "终端连接被拒绝。请检查终端授权、OpenSSH 或是否已有终端连接。" :
-                "桌面连接被拒绝。请检查桌面授权、登录状态或是否已有桌面连接。");
+                T(cli_shell_denied) :
+                T(cli_desktop_denied));
         return 5;
     }
     struct timeval none = {0};
@@ -153,8 +154,9 @@ static int connect_pc(const char *id, char action) {
 }
 
 int pc_command(int argc, char **argv) {
+    language_load();
     if (!pc_prepare() || getuid() == 0) {
-        fprintf(stderr, "AfarDesk: 请以普通用户运行，并检查 computers 目录的访问权限。\n");
+        fputs(T(cli_user), stderr);
         return 1;
     }
     if (argc == 2 && !strcmp(argv[1], "--desktop-service")) return pc_serve(PC_VIEW);

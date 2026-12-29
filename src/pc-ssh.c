@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "i18n.h"
 #include "pc-protocol.h"
 #include <fcntl.h>
 #include <stdio.h>
@@ -75,7 +76,7 @@ static int run_ssh(const char *id) {
         !g_file_test(key, G_FILE_TEST_IS_REGULAR) || !g_file_test(known, G_FILE_TEST_IS_REGULAR)) return -1;
     if (isatty(STDIN_FILENO)) {
         g_autofree char *name = g_key_file_get_string(remote, "device", "name", NULL);
-        fprintf(stderr, "AfarDesk  ·  %s  ·  正在建立 P2P 直连…\n", name);
+        fprintf(stderr, T(cli_connecting), name);
     }
     g_autofree char *hosts = g_strdup_printf("UserKnownHostsFile=\"%s\"", known);
     // Only the validated hex ID is substituted by OpenSSH. No terminal command
@@ -95,9 +96,9 @@ static int run_ssh(const char *id) {
 
 int pc_ssh(const char *id) {
     int status = run_ssh(id);
-    if (status < 0) fprintf(stderr, "AfarDesk: 请检查已保存的终端授权、密钥和 OpenSSH 客户端。\n");
+    if (status < 0) fputs(T(cli_keys), stderr);
     if ((status < 0 || status == 255) && isatty(STDIN_FILENO)) {
-        fprintf(stderr, "\n终端连接失败或已断开。按回车键关闭。");
+        fputs(T(cli_close), stderr);
         (void)getchar();
     }
     return status < 0 ? 1 : status;

@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=AfarDesk
-Comment=Share a Linux desktop with a paired Android phone or connect over SSH
-Comment[zh_CN]=向已配对的安卓手机共享 Linux 桌面，或通过 SSH 连接其他电脑
+Comment=Share your desktop with an Android phone or connect to another Linux desktop or terminal
+Comment[zh]=向安卓手机共享桌面，或连接其他 Linux 电脑的桌面或终端
 Exec=afardesk
 Icon=afardesk
 Categories=Network;RemoteAccess;

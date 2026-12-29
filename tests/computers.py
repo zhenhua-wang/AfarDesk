@@ -116,11 +116,11 @@ def terminal(client, endpoint):
 def denied_terminal(client, endpoint):
     master, slave = pty.openpty()
     try:
-        with subprocess.Popen([host, '--pc-terminal', endpoint], env=client,
+        with subprocess.Popen([host, '--pc-terminal', endpoint], env=dict(client, LANGUAGE='en'),
                               stdin=slave, stdout=slave, stderr=slave) as p:
             try:
                 output = b''
-                while '按回车键关闭'.encode() not in output:
+                while b'Press Enter to close' not in output:
                     output += os.read(master, 2048)
                 assert p.poll() is None
                 os.write(master, b'\n')

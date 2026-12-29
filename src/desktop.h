@@ -2,11 +2,14 @@
 #pragma once
 #include <gtk/gtk.h>
 #include "service.h"
+#include "i18n.h"
 
 typedef enum { ACCESS_SAVED, ACCESS_PROPOSED, ACCESS_TEMPORARY } AccessPhase;
 
 typedef struct {
+    MessageId notice;
     GtkWidget *window, *home, *status, *refresh, *ssh_menu;
+    GtkWidget *language_menu, *languages[LANG_COUNT];
     GtkWidget *devices, *device_scroll, *count, *add, *add_pc, *invite_pc, *add_phone, *phone_action;
     GtkWidget *outgoing, *incoming, *remotes, *guests, *phone_divider;
     GtkWidget *options, *settings_btn, *phone_card, *phone_line, *phone_menu;
@@ -19,7 +22,9 @@ typedef struct {
     GtkWidget *address, *password, *connect_btn;
 } Desktop;
 
-Desktop desktop_new(void);
+Desktop desktop_new(const Desktop *previous);
+gboolean desktop_confirm(const Desktop *ui, const char *title, const char *detail, const char *accept);
+void desktop_message(Desktop *ui, MessageId notice);
 const char *desktop_access_summary(unsigned mask);
 GtkWidget *desktop_details(GtkWidget *line, const char *name, const char *direction);
 GtkWidget *desktop_menu_action(GtkWidget *box, const char *text, const char *css);

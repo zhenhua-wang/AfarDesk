@@ -23,7 +23,7 @@ host_deps = [dependency('libvncserver'), portal, xxhash,
 assets = import('gnome').compile_resources('desktop-assets', 'src/desktop.gresource.xml',
   source_dir: ['src', 'android/res/drawable-nodpi'], c_name: 'afardesk')
 computer_protocol = ['src/computers.c', 'src/pc-protocol.c']
-dashboard = ['src/desktop.c', 'src/service.c', 'src/pairing.c', computer_protocol, 'src/pc-ui.c', 'src/pc-terminal.c', assets]
+dashboard = ['src/desktop.c', 'src/i18n.c', 'src/service.c', 'src/pairing.c', computer_protocol, 'src/pc-ui.c', 'src/pc-terminal.c', assets]
 desktop = ['src/main.c', dashboard]
 executable('afardesk', desktop, dependencies: [gtk, viewer, qr], install: true)
 host_link_args = ['-Wl,--gc-sections']
@@ -49,7 +49,7 @@ endif
 xkb = dependency('xkbcommon')
 host_deps += [xkb, dependency('x11-xcb'), dependency('xkbcommon-x11')]
 input_sources = ['src/keyboard.c', 'src/wayland-input.c']
-computer_sources = computer_protocol + ['src/pc-client.c', 'src/pc-server.c', 'src/pc-ssh.c']
+computer_sources = computer_protocol + ['src/i18n.c', 'src/pc-client.c', 'src/pc-server.c', 'src/pc-ssh.c']
 host = executable('afardesk-host', 'src/host.c', 'src/mobile.c', 'src/frame-diff.c', 'src/pairing.c', 'src/x11-paste.c', input_sources,
   computer_sources,
   c_args: host_args + ei_args,
@@ -85,6 +85,9 @@ if java and import('fs').exists('android/build/zxing.jar')
   test('android-relay', find_program('python3'), args: ['-B', files('tests/mobile.py'), host, render], timeout: 60)
 endif
 
+test('language', executable('language-test', 'tests/language.c', 'src/i18n.c',
+  dependencies: dependency('glib-2.0', version: '>=2.68')))
+test('translations', find_program('python3'), args: files('tests/translations.py'))
 permissions = executable('permission-test', 'tests/permissions.c', 'src/pairing.c',
   dependencies: dependency('glib-2.0', version: '>=2.68'))
 test('sharing-permissions', permissions)

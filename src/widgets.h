@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#include "i18n.h"
 #include <gtk/gtk.h>
 
 static inline GtkWidget *style(GtkWidget *widget, const char *name) {
@@ -78,7 +79,7 @@ static inline GtkWidget *setting_switch(GtkWidget *line, const char *name) {
 static inline GtkWidget *service_line(GtkWidget *box, const char *symbol, const char *title, GtkWidget **badge) {
     GtkWidget *line = setting(box, symbol, title, NULL);
     gtk_widget_set_size_request(line, -1, 60);
-    *badge = pack(line, label("检测中", "service-state"), FALSE);
+    *badge = pack(line, label(T(checking), "service-state"), FALSE);
     return setting_switch(line, title);
 }
 
