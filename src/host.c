@@ -39,6 +39,7 @@ static int buttons;
 static rfbClientPtr authenticated;
 static GHashTable *keys;
 static gboolean control, demo, offer, service, ending, authorize_only, renew_keyboard;
+static gboolean paste;
 static HostStatus failure;
 static gint64 deadline;
 
@@ -89,7 +90,7 @@ static void change_buttons(int mask) {
         else if (i < 3)
             xdp_session_pointer_button(session, codes[i], down ? XDP_BUTTON_PRESSED : XDP_BUTTON_RELEASED);
         else if (down)
-            xdp_session_pointer_axis_discrete(session, XDP_AXIS_VERTICAL_SCROLL, i == 3 ? -1 : 1);
+            wayland_scroll(session, i == 3 ? -1 : 1);
     }
     buttons = mask;
     if (display) XFlush(display);
@@ -123,6 +124,7 @@ static void mobile_tap(int x, int y, int button) {
 
 static gboolean cancel_input(gpointer unused G_GNUC_UNUSED) {
     wayland_input_cancel(input);
+    x11_paste_clear();
     return G_SOURCE_REMOVE;
 }
 
@@ -135,6 +137,11 @@ static void mobile_keyboard(guint code, const char *text) {
     if (input) {
         wayland_input_type(input, code, text);
     } else if (display) {
+        if (code == KEY_PASTE) {
+            if (paste) x11_paste(&xkeyboard, text);
+            XFlush(display);
+            return;
+        }
         XkbStateRec state;
         if (XkbGetState(display, XkbUseCoreKbd, &state) == Success) {
             xkeyboard.group = state.group;
@@ -253,7 +260,9 @@ static gboolean tick(gpointer unused G_GNUC_UNUSED) {
             // The mobile worker now pulls frames on demand. No 8 ms polling while idle.
             mobile_ready((Capture){
                 .pipeline = session ? NULL : pipeline, .sink = sink, .width = width, .height = height,
-                .tap = control ? mobile_tap : NULL, .cancel_input = input ? cancel_input : NULL,
+                .tap = control ? mobile_tap : NULL, .cancel_input = cancel_input,
+                .scroll = control && (display || (input && wayland_input_can_scroll(input))),
+                .paste = paste,
                 .keyboard = control && (display || (input && wayland_input_can_type(input))) ? mobile_keyboard : NULL});
             return G_SOURCE_REMOVE;
         }
@@ -275,6 +284,8 @@ static void session_closed(XdpSession *source G_GNUC_UNUSED, gpointer data G_GNU
 
 // A service keeps the network endpoint, but no Wayland session between calls.
 static void release_capture(void) {
+    x11_paste_clear();
+    paste = FALSE;
     g_clear_pointer(&input, wayland_input_free);
     g_clear_pointer(&xkeyboard.map, xkb_keymap_unref);
     if (bus_watch) {
@@ -350,6 +361,9 @@ static void started(GObject *obj, GAsyncResult *result, gpointer unused G_GNUC_U
         return;
     }
     gboolean keyboard = control && (xdp_session_get_devices(session) & XDP_DEVICE_KEYBOARD);
+#ifdef HAVE_PORTAL_CLIPBOARD
+    paste = paste && keyboard && xdp_session_is_clipboard_enabled(session);
+#endif
     if (renew_keyboard && !keyboard) {
         fail(HOST_KEYBOARD, "Keyboard access denied");
         return;
@@ -426,6 +440,9 @@ static void created(GObject *obj, GAsyncResult *result, gpointer data) {
         xdp_portal_create_screencast_session_finish(XDP_PORTAL(obj), result, &error);
     if (!session) { fail(HOST_PORTAL, error->message); return; }
     g_signal_connect(session, "closed", G_CALLBACK(session_closed), NULL);
+#ifdef HAVE_PORTAL_CLIPBOARD
+    if (paste) xdp_session_request_clipboard(session);
+#endif
     xdp_session_start(session, NULL, NULL, started, NULL);
 }
 
@@ -486,6 +503,10 @@ static void capture_wayland(void) {
 }
 
 static void begin_capture(void) {
+    paste = control && !authorize_only && phone && g_key_file_get_boolean(phone, "pair", "paste", NULL);
+#ifndef HAVE_PORTAL_CLIPBOARD
+    if (using_wayland()) paste = FALSE;
+#endif
     if (demo) {
         capture("videotestsrc is-live=true pattern=red ! video/x-raw,width=320,height=240,framerate=10/1");
     } else if (using_wayland()) {
@@ -502,6 +523,7 @@ static void begin_capture(void) {
             return;
         }
         if (relay && control && !authorize_only) init_xkeyboard();
+        if (paste) paste = x11_paste_init();
         if (!authorize_only) capture("ximagesrc show-pointer=true ! video/x-raw,framerate=25/1");
     }
 }

@@ -27,9 +27,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for key in ('DISPLAY', 'WAYLAND_DISPLAY', 'AFARDESK_RELAY'):
         os.environ.pop(key, None)
     subprocess.run(['javac', '-cp', jar, '-d', tmp, src/'Connection.java',
-                    src/'Scanner.java', src/'Viewport.java', root/'tests/Phone.java',
-                    root/'tests/ViewportTest.java'], check=True)
-    subprocess.run(['java', '-cp', tmp, 'org.afardesk.ViewportTest'], check=True)
+                    src/'Scanner.java', root/'tests/Phone.java'], check=True)
     png = Path(tmp)/'code.png'
     saved = Path(tmp)/'phone'
     config = Path(tmp)/'afardesk/phone.ini'

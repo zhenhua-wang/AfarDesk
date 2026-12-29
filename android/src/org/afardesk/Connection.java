@@ -22,12 +22,14 @@ final class Connection implements Closeable {
 
     private final Automatic automatic;
     private static final byte[] POLL = new byte[5];
-    // Old desktops treat this as a regular poll. Only the reply to this first
-    // request may carry capabilities in the unused high bits of the JPEG size.
+    // Older desktops treat unknown probes as regular polls. Keep the first
+    // handshake unchanged so their keyboard support remains available.
     private static final byte[] HELLO = {0, 'K', 'B', 'D', 1};
-    private static final int CAPABILITIES = 0x20000000, KEYBOARD = 0x40000000;
-    private boolean firstFrame = true;
-    private int capabilities;
+    private static final byte[] EXTENSIONS = {0, 'E', 'X', 'T', 1};
+    private static final int PASTE = 0x08000000, SCROLL = 0x10000000,
+            CAPABILITIES = 0x20000000, KEYBOARD = 0x40000000;
+    private boolean firstFrame = true, extensionsPending;
+    private volatile int capabilities;
     private final Socket socket = new Socket();
     private static final int MAX_PENDING = 16;
     private final ArrayBlockingQueue<byte[]> requests = new ArrayBlockingQueue<>(MAX_PENDING);
@@ -148,12 +150,18 @@ final class Connection implements Closeable {
         return true;
     }
 
-    boolean tap(float x, float y, boolean right) {
+    private boolean pointer(float x, float y, int mask) {
         int a = Math.round(x * 65535), b = Math.round(y * 65535);
-        return enqueue(new byte[]{(byte)(right ? 4 : 1), (byte)(a >> 8), (byte)a, (byte)(b >> 8), (byte)b});
+        return enqueue(new byte[]{(byte)mask, (byte)(a >> 8), (byte)a, (byte)(b >> 8), (byte)b});
     }
 
+    boolean tap(float x, float y, boolean right) { return pointer(x, y, right ? 4 : 1); }
+    boolean scrollAvailable() { return (capabilities & SCROLL) != 0; }
+    boolean scroll(float x, float y, boolean down) {
+        return scrollAvailable() && pointer(x, y, down ? 16 : 8);
+    }
     boolean keyboardAvailable() { return (capabilities & KEYBOARD) != 0; }
+    boolean pasteAvailable() { return (capabilities & PASTE) != 0 && keyboardAvailable(); }
     boolean legacyHost() { return (capabilities & CAPABILITIES) == 0; }
 
     boolean key(int code) {
@@ -167,24 +175,30 @@ final class Connection implements Closeable {
             if (Character.isISOControl(c) || c == '\u2028' || c == '\u2029') return false;
         }
         byte[] text = value.getBytes(StandardCharsets.UTF_8);
-        return enqueue(ByteBuffer.allocate(5 + text.length).put((byte)'T').putInt(text.length).put(text).array());
+        // A non-ASCII commit has more UTF-8 bytes than UTF-16 code units.
+        byte kind = (byte) (pasteAvailable() && text.length > value.length() ? 'P' : 'T');
+        return enqueue(ByteBuffer.allocate(5 + text.length).put(kind).putInt(text.length).put(text).array());
     }
 
     // Only the first n bytes are valid. Keep the buffer private to this session.
     int readFrame() throws IOException {
+        boolean probe = false;
         if (writer == null) output.write(POLL);
         else synchronized (this) {
             if (closed) throw new IOException("Disconnected");
             // Each input request already earns one frame reply.
             if (pending == 0) {
-                requests.add(firstFrame ? HELLO : POLL);
+                probe = extensionsPending;
+                requests.add(firstFrame ? HELLO : probe ? EXTENSIONS : POLL);
                 pending++;
             }
         }
         int n = input.readInt();
-        if (firstFrame && writer != null && (n & CAPABILITIES) != 0) {
-            capabilities = n & (CAPABILITIES | KEYBOARD);
+        if (probe) extensionsPending = false;
+        if ((firstFrame || probe) && writer != null && (n & CAPABILITIES) != 0) {
+            capabilities = n & (CAPABILITIES | KEYBOARD | SCROLL | PASTE);
             n &= ~capabilities;
+            extensionsPending = firstFrame;
         }
         firstFrame = false;
         if (n < 0 || n > 16*1024*1024) throw new IOException("Invalid frame size");

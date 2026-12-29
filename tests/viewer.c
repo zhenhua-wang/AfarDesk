@@ -15,12 +15,18 @@ static gboolean check_service(gpointer unused G_GNUC_UNUSED) {
     case 0:
         g_assert_true(paired && can_restore && service.enabled && !service.running);
         g_assert_true(gtk_widget_get_sensitive(ui.service_btn));
+        g_assert_true(gtk_widget_get_visible(ui.paste_row));
+        g_assert_false(checked(ui.paste));
+        gtk_switch_set_active(GTK_SWITCH(ui.paste), TRUE);
+        read_pairing(TRUE);
+        g_assert_true(checked(ui.paste));
         gtk_button_clicked(GTK_BUTTON(ui.service_btn));
         break;
     case 1:
         g_assert_true(service.running && checked(ui.login));
         g_assert_false(gtk_widget_get_sensitive(ui.forget));
         g_assert_false(gtk_widget_get_sensitive(ui.allow));
+        g_assert_false(gtk_widget_get_sensitive(ui.paste));
         gtk_switch_set_active(GTK_SWITCH(ui.login), FALSE);
         break;
     case 2:
@@ -80,6 +86,7 @@ static gboolean check_pairing(gpointer unused G_GNUC_UNUSED) {
         g_assert_cmpint(route(), ==, AUTOMATIC);
         g_assert_false(gtk_widget_get_visible(ui.relay));
         g_assert_false(checked(ui.allow));
+        g_assert_false(gtk_widget_get_visible(ui.paste_row));
         g_assert_false(checked(ui.remember));
         if (!gtk_widget_get_visible(ui.qr_image)) return G_SOURCE_CONTINUE;
         g_assert_nonnull(gtk_image_get_pixbuf(GTK_IMAGE(ui.qr_image)));

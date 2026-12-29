@@ -7,6 +7,7 @@ typedef struct {
     GtkWidget *device, *phone, *phone_detail, *forget, *share, *qr_image, *invitation, *guide;
     GtkWidget *badge, *service_note, *service_btn, *login;
     GtkWidget *allow, *renew, *remember, *transport, *relay;
+    GtkWidget *paste_row, *paste;
     GtkWidget *address, *password, *connect_btn;
 } Desktop;
 

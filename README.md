@@ -11,7 +11,7 @@ Scan a QR code once to save a Linux computer on your Android phone. Connect agai
   <img src="docs/images/android.png" alt="The same computer saved as Studio-Linux on Android" width="24%">
 </p>
 
-**Development preview** · Linux 0.3.0 · Android 0.5 · [GPL-2.0-or-later](LICENSE)
+**Development preview** · Linux 0.3.1 · Android 0.6 · [GPL-2.0-or-later](LICENSE)
 
 [Quick start](#quick-start) · [Build](#build-from-source) · [Android controls](#android-controls) · [Background service](#background-service) · [SSH](#linux-to-linux-over-ssh) · [Troubleshooting](#troubleshooting)
 
@@ -86,6 +86,7 @@ The session opens in fullscreen. **Tap with two fingers or press Back** to show 
 | Action | Gesture or button |
 | --- | --- |
 | Click or right-click | Tap the desktop or hold for half a second. Remote control must be enabled. |
+| Scroll a page | In **适应** (Fit), swipe up or down with one finger over the window. After zooming or filling the screen, slide two fingers together vertically. |
 | Zoom and pan | Pinch to zoom, then drag with one finger to pan. |
 | Fit, fill or rotate | **适应** shows the whole desktop. **铺满** fills the screen. **横屏** and **竖屏** change orientation. |
 | Type | Tap the remote text field, open the toolbar and tap **键盘**. |
@@ -93,7 +94,11 @@ The session opens in fullscreen. **Tap with two fingers or press Back** to show 
 
 **直输** sends text as the phone's input method commits it. **整段** lets you edit locally and send with the blue arrow. Pasted line breaks become spaces. Use **回车** to press Enter. Swipe the shortcut row for Esc, Tab, arrows, Backspace, Delete, Home and End. Closing the keyboard clears unsent text.
 
-The host uses native text input when supported. Otherwise it sends keystrokes and uses Ctrl+Shift+U for characters outside the keyboard layout. Chinese and emoji input in this mode depends on the target application. AfarDesk leaves the desktop clipboard untouched.
+By default, the host uses native text input when available and leaves the clipboard alone. On other desktops it simulates keystrokes. An application that ignores Ctrl+Shift+U may show hex digits such as `4e2d` instead of 中.
+
+**If you see hex digits**, stop sharing and the service on the paired Linux computer. Under **允许远程控制**, enable **中文兼容输入** (Chinese input compatibility), then restart the service and reconnect. This requires keyboard access and, on Wayland, a libportal build with Clipboard support and a desktop that grants it. The phone shows a clipboard hint when the mode is available.
+
+This option replaces the computer's clipboard with the **entire text commit** if it contains any non-ASCII character, then presses Ctrl+V. Clipboard history may retain the text. Avoid sensitive content and turn it off for applications that use another paste shortcut. AfarDesk does not read the computer's clipboard.
 
 ## Background service
 
@@ -149,7 +154,7 @@ The QR invitation expires independently of the saved credential. Android protect
 | Mouse works but keyboard access is missing | Update both clients. For a saved mouse-only grant, stop the service, click **更新授权** next to **允许远程控制** and approve the new grant. |
 | The host was rebuilt but the old version is running | End the current session, then run `systemctl --user try-restart afardesk.service` to reload an active service. |
 
-AfarDesk currently shares one screen stream at a fixed resolution. Restart sharing after a resolution change. Audio, file transfer and login-screen access are outside the current preview. Android supports taps and long presses, but not remote mouse dragging or scrolling.
+AfarDesk currently shares one screen stream at a fixed resolution. Restart sharing after a resolution change. Audio, file transfer, remote mouse dragging on Android and login-screen access are outside the current preview.
 
 ## Development
 

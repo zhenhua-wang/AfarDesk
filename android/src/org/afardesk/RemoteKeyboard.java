@@ -86,7 +86,8 @@ final class RemoteKeyboard extends LinearLayout {
         mode.setText(draft ? "整段" : "直输");
         mode.setTextColor(draft ? 0xffa9c4ff : LABEL);
         mode.setContentDescription(draft ? "切换为直接输入" : "切换为整段编辑");
-        editor.setHint(draft ? "编辑后点箭头输入" : "确认文字后直接输入");
+        editor.setHint(link.pasteAvailable() ? (draft ? "发送时中文会写入电脑剪贴板" : "中文会写入电脑剪贴板") :
+                (draft ? "编辑后点箭头输入" : "确认文字后直接输入"));
         send.setVisibility(draft ? VISIBLE : GONE);
     }
 

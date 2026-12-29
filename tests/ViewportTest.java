@@ -16,9 +16,24 @@ public final class ViewportTest {
         near(v.remoteY(400), .5f);
         if (v.contains(90, 100) || v.contains(360, 400) || !v.contains(0, 400))
             throw new AssertionError("Letterbox sent a tap");
+        ScrollGesture wheel = new ScrollGesture(1);
+        if (wheel.begin(v, 90, 100, 0, -30, false, 0, 8) ||
+            wheel.begin(v, 90, 400, 0, 8, false, 0, 8) ||
+            wheel.begin(v, 90, 400, 15, 10, false, 0, 8) ||
+            !wheel.begin(v, 90, 400, 0, -9, false, 0, 8))
+            throw new AssertionError("Swipe detection");
+        near(wheel.x, .25f);
+        near(wheel.y, .5f);
+        if (wheel.steps(391) != 1 || wheel.steps(357) != 0 || wheel.steps(356) != 1 ||
+            wheel.steps(284) != 2 || wheel.steps(320) != -1)
+            throw new AssertionError("Wheel direction or sub-notch accumulation");
         v.toggleFit();
         near(v.height, 800);
         near(v.remoteX(180), .5f);
+        if (wheel.begin(v, 180, 400, 0, 48, false, 0, 8) ||
+            wheel.begin(v, 180, 400, 0, 48, true, 20, 8) ||
+            !wheel.begin(v, 180, 400, 0, 48, true, 1, 8) || wheel.steps(448) != -2)
+            throw new AssertionError("Fill pan, pinch or two-finger scroll");
         v.transform(0, 0, 5000, 0, 1);
         near(v.left, 0);
         v.transform(0, 0, -5000, 0, 1);

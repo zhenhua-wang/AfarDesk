@@ -1,4 +1,4 @@
-project('afardesk', 'c', version: '0.3.0', license: 'GPL-2.0-or-later',
+project('afardesk', 'c', version: '0.3.1', license: 'GPL-2.0-or-later',
   default_options: ['c_std=gnu11', 'warning_level=2'])
 gtk = dependency('gtk+-3.0', version: '>=3.24')
 qr = dependency('libqrencode')
@@ -7,6 +7,10 @@ portal = dependency('libportal', version: '>=0.7')
 if meson.get_compiler('c').has_function('xdp_portal_create_remote_desktop_session_full',
     prefix: '#include <libportal/portal.h>', dependencies: portal)
   add_project_arguments('-DHAVE_REMOTE_RESTORE', language: 'c')
+endif
+if meson.get_compiler('c').has_function('xdp_session_request_clipboard',
+    prefix: '#include <libportal/portal.h>', dependencies: portal)
+  add_project_arguments('-DHAVE_PORTAL_CLIPBOARD', language: 'c')
 endif
 net = custom_target('afarnet', output: 'libafarnet.a',
   input: ['network/Cargo.toml', 'network/Cargo.lock', 'network/src/lib.rs'],
@@ -42,9 +46,9 @@ endif
 xkb = dependency('xkbcommon')
 host_deps += [xkb, dependency('x11-xcb'), dependency('xkbcommon-x11')]
 input_sources = ['src/keyboard.c', 'src/wayland-input.c']
-host = executable('afardesk-host', 'src/host.c', 'src/mobile.c', 'src/pairing.c', input_sources,
+host = executable('afardesk-host', 'src/host.c', 'src/mobile.c', 'src/pairing.c', 'src/x11-paste.c', input_sources,
   c_args: host_args + ei_args,
-  link_with: net, link_args: host_link_args, dependencies: host_deps, install: true)
+  link_with: net, link_args: host_link_args, dependencies: host_deps + [gtk], install: true)
 install_data('afardesk.desktop', install_dir: get_option('datadir') / 'applications')
 install_data('src/afardesk.svg', install_dir: get_option('datadir') / 'icons/hicolor/scalable/apps')
 

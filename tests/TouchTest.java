@@ -15,8 +15,13 @@ public final class TouchTest {
         try (Connection link = new Connection(transport)) {
             int flags = Integer.parseInt(args[0]);
             boolean keyboard = (flags & 0x40000000) != 0;
+            boolean scroll = Boolean.parseBoolean(args[1]);
             boolean control = link.open("saved3|1|" + key + "|" + key, null);
             if (link.readFrame() != 1 || link.jpeg()[0] != 42) throw new AssertionError("First frame");
+            if (link.scroll(.5f, .5f, true)) throw new AssertionError("Scroll before negotiation");
+            if (flags != 0 && link.readFrame() != 0) throw new AssertionError("Probe reply");
+            if (link.scrollAvailable() != scroll) throw new AssertionError("Scroll support");
+            if (link.pasteAvailable() != Boolean.parseBoolean(args[2])) throw new AssertionError("Paste support");
             if (link.keyboardAvailable() != keyboard || link.legacyHost() != (flags == 0))
                 throw new AssertionError("Input capabilities");
             if (!keyboard && (link.key(28) || link.text("a")))
@@ -33,14 +38,16 @@ public final class TouchTest {
             if (new FileInputStream(FileDescriptor.out).read() != 1) throw new EOFException();
             if (!link.tap(.5f, 1f, false) || !link.tap(0f, .25f, true))
                 throw new AssertionError("Input blocked behind video");
-            if (keyboard && (!link.text("Hi 中文🙂") || !link.key(28)))
+            if (scroll && (!link.scroll(.5f, 0, true) || !link.scroll(.25f, 1, false)))
+                throw new AssertionError("Scroll blocked behind video");
+            if (keyboard && (!link.text("Hi 中文🙂") || !link.text("abc") || !link.key(28)))
                 throw new AssertionError("Keyboard blocked behind video");
             if (blocked.get() != 1 || link.jpeg()[0] != 43) throw new AssertionError("Incomplete frame");
-            for (int i = 0; i < (keyboard ? 4 : 2); ++i)
+            for (int i = 0; i < 2 + (keyboard ? 3 : 0) + (scroll ? 2 : 0); ++i)
                 if (link.readFrame() != 0) throw new AssertionError("Input replies");
             if (link.readFrame() != 1 || link.jpeg()[0] != 44) throw new AssertionError("Polling stalled");
             link.close();
-            if (link.tap(.2f, .2f, false) || link.key(28) || link.text("a"))
+            if (link.tap(.2f, .2f, false) || link.scroll(.2f, .2f, true) || link.key(28) || link.text("a"))
                 throw new AssertionError("Input after disconnect");
         }
     }

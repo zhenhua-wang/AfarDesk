@@ -50,6 +50,21 @@ gboolean pairing_save(GKeyFile *file) {
         G_FILE_SET_CONTENTS_CONSISTENT | G_FILE_SET_CONTENTS_DURABLE, 0600, NULL);
 }
 
+// This is a local preference for one paired phone. The host holds the lock
+// while sharing, so the setting cannot change underneath an active session.
+gboolean pairing_set_paste(gboolean enabled) {
+    int fd = pairing_lock();
+    if (fd < 0) return FALSE;
+    g_autoptr(GKeyFile) file = pairing_load();
+    gboolean ok = g_key_file_has_group(file, "pair");
+    if (ok) {
+        g_key_file_set_boolean(file, "pair", "paste", enabled);
+        ok = pairing_save(file);
+    }
+    close(fd);
+    return ok;
+}
+
 gboolean pairing_forget(gboolean revoke) {
     g_autofree char *path = pairing_path();
     int fd = pairing_lock();

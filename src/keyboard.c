@@ -30,6 +30,12 @@ static void stroke(Keyboard *k, guint code, gboolean shifted) {
     if (shifted) k->emit(k->target, KEY_LEFTSHIFT, FALSE);
 }
 
+void keyboard_paste(Keyboard *k) {
+    k->emit(k->target, KEY_LEFTCTRL, TRUE);
+    stroke(k, KEY_V, FALSE);
+    k->emit(k->target, KEY_LEFTCTRL, FALSE);
+}
+
 static gboolean type_character(Keyboard *k, gunichar c) {
     // XKB uses evdev codes plus eight. Look up the active layout instead of
     // assuming a US keyboard, and avoid triggering application shortcuts.

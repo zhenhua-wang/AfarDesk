@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <openssl/pem.h>
 #include <gio/gio.h>
+#include <gst/app/gstappsink.h>
 #include <gst/video/video.h>
 #include <openssl/ssl.h>
 #include <openssl/rand.h>
@@ -13,6 +14,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <linux/input-event-codes.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <xxhash.h>
@@ -117,14 +119,49 @@ typedef struct {
     char text[];
 } Input;
 
+// Clipboard delivery is asynchronous. Serialize later input on the main
+// loop so a second commit cannot replace the first before it is requested.
+static GQueue deferred;
+static guint paste_wait;
+static gboolean awaiting_transfer;
+
+static gboolean drain(gpointer unused);
+
 static gboolean dispatch(gpointer data) {
-    Input *event = data;
-    if (event->button) {
+    g_autofree Input *event = data;
+    if (paste_wait) {
+        if (deferred.length < 32) g_queue_push_tail(&deferred, g_steal_pointer(&event));
+    } else if (event->button) {
         if (capture.tap) capture.tap(event->value >> 16, event->value & 0xffff, event->button);
     } else if (capture.keyboard) {
+        // A window that does not handle paste must not block input forever.
+        if (event->value == KEY_PASTE) {
+            awaiting_transfer = TRUE;
+            paste_wait = g_timeout_add(750, drain, NULL);
+        }
         capture.keyboard(event->value, event->text);
     }
     return G_SOURCE_REMOVE;
+}
+
+static gboolean drain(gpointer unused G_GNUC_UNUSED) {
+    paste_wait = 0;
+    while (!paste_wait && !g_queue_is_empty(&deferred)) dispatch(g_queue_pop_head(&deferred));
+    return G_SOURCE_REMOVE;
+}
+
+void mobile_paste_consumed(void) {
+    if (!paste_wait || !awaiting_transfer) return;
+    awaiting_transfer = FALSE;
+    g_source_remove(paste_wait);
+    // Let the receiving application process the transfer before Enter or a
+    // focus change. Selection providers can receive multiple format requests.
+    paste_wait = g_timeout_add(24, drain, NULL);
+}
+
+static void clear_input(void) {
+    g_clear_handle_id(&paste_wait, g_source_remove);
+    g_queue_clear_full(&deferred, g_free);
 }
 
 static gboolean read_bytes(BIO *channel, unsigned char *buffer, int size) {
@@ -185,10 +222,10 @@ typedef struct {
     BIO *channel;
     int fd, pending;
     gint64 next_frame, interactive_until;
-    guint32 capabilities;
+    guint32 capabilities, announce;
 } Stream;
 
-enum { CAPABILITIES = 0x20000000, KEYBOARD = 0x40000000 };
+enum { PASTE = 0x08000000, SCROLL = 0x10000000, CAPABILITIES = 0x20000000, KEYBOARD = 0x40000000 };
 
 // Keep all BIO operations on this worker. TLS can have decrypted input even
 // when the underlying socket isn't readable.
@@ -204,29 +241,45 @@ static gboolean receive_request(Stream *stream, gboolean allow_input) {
     unsigned char request[5];
     if (!read_bytes(stream->channel, request, sizeof request)) return FALSE;
     stream->pending++;
-    // Only advertise extensions on an explicit first poll from a new client.
-    // Original phones keep the same mode byte, lengths and five-byte requests.
-    if (!allow_input && capture.tap && !memcmp(request, "\0KBD\1", 5))
-        stream->capabilities = CAPABILITIES | (capture.keyboard ? KEYBOARD : 0);
-    if (!request[0]) return TRUE;
+    if (!request[0]) {
+        // Keep the original keyboard handshake intact. Older viewers interpret
+        // any extra capability bits as part of the JPEG length.
+        if (!allow_input && capture.tap && !memcmp(request, "\0KBD\1", 5)) {
+            stream->capabilities = CAPABILITIES | (capture.keyboard ? KEYBOARD : 0);
+            stream->announce = stream->capabilities;
+        } else if (allow_input && stream->capabilities && !memcmp(request, "\0EXT\1", 5)) {
+            if (capture.scroll) stream->capabilities |= SCROLL;
+            if (capture.keyboard && capture.paste) stream->capabilities |= PASTE;
+            stream->announce = stream->capabilities;
+        }
+        return TRUE;
+    }
     guint32 value;
     memcpy(&value, request + 1, sizeof value);
     value = GUINT32_FROM_BE(value);
-    gboolean tap = request[0] == 1 || request[0] == 4;
+    // The pointer byte is a single RFB button mask. Never accept combinations.
+    gboolean tap = request[0] == 1 || request[0] == 4 ||
+        ((stream->capabilities & SCROLL) && (request[0] == 8 || request[0] == 16));
     guint size = 0;
     if (tap) {
         if (!allow_input) return TRUE;
     } else {
         if (!allow_input || !(stream->capabilities & KEYBOARD)) return FALSE;
-        if (request[0] == 'T' && value && value <= 4096) size = value;
-        else if (request[0] != 'K' || !keyboard_key_allowed(value)) return FALSE;
+        if (request[0] == 'T' || (request[0] == 'P' && (stream->capabilities & PASTE))) {
+            if (!value || value > 4096) return FALSE;
+            size = value;
+        } else if (request[0] != 'K' || !keyboard_key_allowed(value)) return FALSE;
     }
     g_autofree Input *event = g_malloc0(sizeof *event + size + 1);
     event->button = tap ? request[0] : 0;
     if (!size) event->value = value;
     else if (!read_bytes(stream->channel, (unsigned char *)event->text, size) ||
              !keyboard_text_valid(event->text, size)) return FALSE;
-    g_main_context_invoke_full(NULL, G_PRIORITY_DEFAULT, dispatch, g_steal_pointer(&event), g_free);
+    if (request[0] == 'P') {
+        if (g_str_is_ascii(event->text)) return FALSE;
+        event->value = KEY_PASTE;
+    }
+    g_main_context_invoke(NULL, dispatch, g_steal_pointer(&event));
     // Give the compositor a frame to repaint, then sample quickly during feedback.
     stream->next_frame = g_get_monotonic_time() + 20000;
     stream->interactive_until = stream->next_frame + 120000;
@@ -263,10 +316,12 @@ static void stream_frames(BIO *channel, int fd) {
     gboolean allow_input = FALSE;
     while (stream.pending || receive_request(&stream, allow_input)) {
         stream.pending--;
+        guint32 flags = stream.announce;
+        stream.announce = 0;
         gint64 delay = stream.next_frame - g_get_monotonic_time();
         if (stream.pending || (delay > 0 && stream_ready(&stream, G_IO_IN, (delay + 999) / 1000))) {
             // Preserve one response per request without sending a stale JPEG.
-            guint32 empty = 0;
+            guint32 empty = GUINT32_TO_BE(flags);
             if (!write_bytes(channel, &empty, sizeof empty)) break;
             continue;
         }
@@ -280,7 +335,6 @@ static void stream_frames(BIO *channel, int fd) {
         }
         int length = sample ? encode(&frame, sample) : 0;
         if (length < 0) break;
-        guint32 flags = allow_input ? 0 : stream.capabilities;
         guint32 size = GUINT32_TO_BE((guint32)length | flags);
         stream.next_frame = start + (start < stream.interactive_until ? 20000 : length ? 50000 : 80000);
         if (!write_bytes(channel, &size, sizeof size) ||
@@ -323,8 +377,15 @@ void mobile_disconnect(void) {
 }
 
 static gboolean release_capture(gpointer unused G_GNUC_UNUSED) {
+    clear_input();
     mobile.release_capture();
     mobile_ready((Capture){0});
+    return G_SOURCE_REMOVE;
+}
+
+static gboolean reset_input(gpointer unused G_GNUC_UNUSED) {
+    clear_input();
+    if (capture.cancel_input) capture.cancel_input(NULL);
     return G_SOURCE_REMOVE;
 }
 
@@ -365,7 +426,7 @@ static gboolean authenticate_phone(Pairing *p, BIO *channel, int fd) {
     unsigned char mode = capture.tap != NULL;
     if (write_bytes(channel, &mode, 1)) stream_frames(channel, fd);
     if (mobile.release_capture) change_capture(release_capture, -1);
-    else if (capture.cancel_input) g_main_context_invoke(NULL, capture.cancel_input, NULL);
+    else g_main_context_invoke(NULL, reset_input, NULL);
     return TRUE;
 }
 
@@ -525,6 +586,7 @@ void mobile_ready(Capture options) {
 
 HostStatus mobile_stop(void) {
     if (!cancel) return HOST_OK;
+    clear_input();
     g_cancellable_cancel(cancel);
     g_mutex_lock(&capture_mutex);
     g_cond_signal(&capture_ready);

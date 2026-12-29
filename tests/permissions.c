@@ -21,6 +21,7 @@ static void permissions(void) {
     g_setenv("XDG_SESSION_TYPE", "x11", TRUE);
     g_unsetenv("WAYLAND_DISPLAY");
     g_assert_false(pairing_auto(file, relay));
+    g_assert_false(pairing_set_paste(TRUE));
     g_assert_cmpint(pairing_acquire(file, relay, RESUME, FALSE), ==, -1);
     int lock = pairing_acquire(file, relay, REMEMBER, FALSE);
     g_assert_cmpint(lock, >=, 0);
@@ -31,10 +32,14 @@ static void permissions(void) {
 
     g_key_file_set_string(file, "pair", "relay", relay);
     g_assert_true(pairing_save(file));
+    g_assert_false(pairing_set_paste(TRUE));
     g_assert_false(pairing_forget(TRUE));
     g_assert_false(pairing_forget(FALSE));
     close(lock);
+    g_assert_true(pairing_set_paste(TRUE));
     g_autoptr(GKeyFile) saved = pairing_load();
+    g_assert_true(g_key_file_get_boolean(saved, "pair", "paste", NULL));
+    g_assert_true(pairing_set_paste(FALSE));
     g_assert_true(pairing_auto(saved, relay));
     g_assert_false(pairing_auto(saved, AUTO_RELAY));
     g_assert_false(pairing_auto(saved, "other.org:8443"));

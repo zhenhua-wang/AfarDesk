@@ -204,6 +204,10 @@ static void settings(Desktop *ui, GtkWidget *parent) {
     ui->renew = pack(access, style(button("更新授权", "aux"), "minor"), FALSE);
     gtk_widget_set_tooltip_text(ui->renew, "重新申请鼠标和键盘权限，保留手机配对");
     ui->allow = setting_switch(access, "允许远程控制");
+    ui->paste_row = pack(content, column(0), FALSE);
+    divider(ui->paste_row);
+    ui->paste = setting_switch(setting(ui->paste_row, "edit-paste-symbolic", "中文兼容输入",
+        "通过粘贴输入，会覆盖电脑剪贴板"), "中文兼容输入");
     divider(content);
     ui->remember = setting_switch(setting(content, "security-high-symbolic", "记住共享授权",
         "允许已配对的手机再次连接"), "记住共享授权");

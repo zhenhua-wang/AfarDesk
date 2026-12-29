@@ -185,6 +185,9 @@ final class DesktopView extends FrameLayout {
         ui.tip(sheet, R.drawable.ic_fill, "缩放与平移", "双指捏合缩放，放大后单指拖动。点「适应」可看完整桌面。");
         ui.tip(sheet, R.drawable.ic_gesture, control ? "控制电脑" : "当前仅查看",
                 control ? "轻点是鼠标左键，长按半秒是右键。" : "轻点可切换工具栏。要控制电脑，请先在电脑端允许远程控制。");
+        if (control) ui.tip(sheet, R.drawable.ic_shrink, "滚动页面", link.scrollAvailable() ?
+                "适应模式下单指上下滑动。放大或铺满后，双指同时上下滑动。" :
+                "当前连接不支持滚轮，请更新电脑端并重启服务。");
         if (control) ui.tip(sheet, R.drawable.ic_keyboard, "键盘输入",
                 "先点电脑上的输入框，再打开「键盘」。直输会发送确认的文字，切到整段可先编辑再发送。");
     }

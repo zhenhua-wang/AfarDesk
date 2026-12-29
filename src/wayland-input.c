@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "wayland-input.h"
 #include "keyboard.h"
+#include "mobile.h"
 #include <glib-unix.h>
 #include <linux/input-event-codes.h>
+#include <unistd.h>
 #ifdef HAVE_LIBEI
 #include <libei.h>
-#include <unistd.h>
 #endif
 
 typedef struct {
     double x, y;
     int button;
+    int scroll;
     guint key;
     gsize offset;
     char text[];
@@ -24,6 +26,10 @@ struct WaylandInput {
     guint node, timer;
     gboolean positioned;
     gboolean keyboard_allowed, keyboard_started;
+#ifdef HAVE_PORTAL_CLIPBOARD
+    char *selection;
+    gboolean owns_selection, paste_sent;
+#endif
     Keyboard keyboard;
     GQueue pending;
 #ifdef HAVE_LIBEI
@@ -40,6 +46,52 @@ struct WaylandInput {
 
 static gboolean send_next(gpointer data);
 
+#ifdef HAVE_PORTAL_CLIPBOARD
+static const char *plain_text[] = {"text/plain;charset=utf-8", "text/plain", "UTF8_STRING", NULL};
+
+static void selection_changed(XdpSession *session G_GNUC_UNUSED, char **types G_GNUC_UNUSED,
+                              gboolean owned, WaylandInput *input) {
+    input->owns_selection = owned;
+    Action *action = g_queue_peek_head(&input->pending);
+    if (owned && action && action->key == KEY_PASTE && action->offset && input->timer) {
+        g_clear_handle_id(&input->timer, g_source_remove);
+        input->timer = g_idle_add(send_next, input);
+    }
+}
+
+static void transfer(XdpSession *session, const char *type, guint serial, WaylandInput *input) {
+    gboolean ok = FALSE;
+    if (input->selection && g_strv_contains(plain_text, type)) {
+        int fd = xdp_session_selection_write(session, serial);
+        if (fd >= 0) {
+            // One validated commit fits in a Linux pipe's atomic write limit.
+            size_t size = strlen(input->selection);
+            ok = write(fd, input->selection, size) == (ssize_t)size;
+            close(fd);
+        }
+    }
+    xdp_session_selection_write_done(session, serial, ok);
+    if (ok && input->paste_sent) mobile_paste_consumed();
+}
+
+static void paste_text(WaylandInput *input, Action *action) {
+    if (!xdp_session_is_clipboard_enabled(input->session)) return;
+    // Never paste the previous owner's data. Wait for the compositor to
+    // acknowledge our offer, leaving the main loop free to handle transfers.
+    if (!action->offset) {
+        g_free(input->selection);
+        input->selection = g_strdup(action->text);
+        input->owns_selection = input->paste_sent = FALSE;
+        action->offset = 1;
+        input->timer = g_timeout_add(500, send_next, input);
+        xdp_session_set_selection(input->session, plain_text);
+    } else if (input->owns_selection) {
+        keyboard_paste(&input->keyboard);
+        input->paste_sent = TRUE;
+    } else g_clear_pointer(&input->selection, g_free);
+}
+#endif
+
 // Legacy portals may dispatch concurrent Notify* calls on different workers.
 // Wait for each state transition before sending the next one.
 static gboolean notify(WaylandInput *input, const char *method, guint code, gboolean down) {
@@ -54,6 +106,9 @@ static gboolean notify(WaylandInput *input, const char *method, guint code, gboo
 void wayland_input_cancel(WaylandInput *input) {
     if (!input) return;
     g_clear_handle_id(&input->timer, g_source_remove);
+#ifdef HAVE_PORTAL_CLIPBOARD
+    g_clear_pointer(&input->selection, g_free);
+#endif
 #ifdef HAVE_LIBEI
     g_clear_pointer(&input->motion, ei_ping_unref);
 #endif
@@ -64,15 +119,24 @@ static gboolean click(gpointer data) {
     WaylandInput *input = data;
     input->timer = 0;
     g_autofree Action *tap = g_queue_pop_head(&input->pending);
+    if (tap->scroll) {
 #ifdef HAVE_LIBEI
-    if (input->ei) {
-        ei_device_button_button(input->device, tap->button, true);
-        ei_device_frame(input->device, ei_now(input->ei));
-        ei_device_button_button(input->device, tap->button, false);
-        ei_device_frame(input->device, ei_now(input->ei));
-    } else
+        if (input->ei) {
+            // libei uses 120 units per wheel notch.
+            ei_device_scroll_discrete(input->device, 0, 120 * tap->scroll);
+            ei_device_frame(input->device, ei_now(input->ei));
+        } else
 #endif
-    {
+            wayland_scroll(input->session, tap->scroll);
+    } else {
+#ifdef HAVE_LIBEI
+        if (input->ei) {
+            ei_device_button_button(input->device, tap->button, true);
+            ei_device_frame(input->device, ei_now(input->ei));
+            ei_device_button_button(input->device, tap->button, false);
+            ei_device_frame(input->device, ei_now(input->ei));
+        } else
+#endif
         if (input->bus) {
             notify(input, "NotifyPointerButton", tap->button, TRUE);
             notify(input, "NotifyPointerButton", tap->button, FALSE);
@@ -116,6 +180,12 @@ static void send_keyboard(WaylandInput *input, Action *action) {
         input->timer = g_timeout_add(40, send_next, input);
         return;
     }
+#ifdef HAVE_PORTAL_CLIPBOARD
+    if (action->key == KEY_PASTE) {
+        paste_text(input, action);
+        return;
+    }
+#endif
     if (action->key || !input->bus) {
         keyboard_send(&input->keyboard, action->key, action->text);
         return;
@@ -135,7 +205,7 @@ static gboolean send_next(gpointer data) {
     input->timer = 0;
     // A text commit must not overtake the tap that focuses its destination.
     Action *tap;
-    while ((tap = g_queue_peek_head(&input->pending)) && !tap->button) {
+    while ((tap = g_queue_peek_head(&input->pending)) && !tap->button && !tap->scroll) {
         send_keyboard(input, tap);
         if (input->timer) return G_SOURCE_REMOVE;
         g_free(g_queue_pop_head(&input->pending));
@@ -228,14 +298,14 @@ static gboolean dispatch(int fd G_GNUC_UNUSED, GIOCondition condition, gpointer 
         case EI_EVENT_SEAT_ADDED:
             if (input->keyboard_allowed)
                 ei_seat_bind_capabilities(ei_event_get_seat(event),
-                    EI_DEVICE_CAP_POINTER_ABSOLUTE, EI_DEVICE_CAP_BUTTON, EI_DEVICE_CAP_KEYBOARD,
+                    EI_DEVICE_CAP_POINTER_ABSOLUTE, EI_DEVICE_CAP_BUTTON, EI_DEVICE_CAP_SCROLL, EI_DEVICE_CAP_KEYBOARD,
 #ifdef HAVE_LIBEI_TEXT
                     EI_DEVICE_CAP_TEXT,
 #endif
                     NULL);
             else
                 ei_seat_bind_capabilities(ei_event_get_seat(event),
-                    EI_DEVICE_CAP_POINTER_ABSOLUTE, EI_DEVICE_CAP_BUTTON, NULL);
+                    EI_DEVICE_CAP_POINTER_ABSOLUTE, EI_DEVICE_CAP_BUTTON, EI_DEVICE_CAP_SCROLL, NULL);
             break;
         case EI_EVENT_DEVICE_RESUMED:
             resume_device(input, ei_event_get_device(event));
@@ -279,6 +349,12 @@ WaylandInput *wayland_input_new(XdpSession *session, guint node, GVariant *prope
     input->node = node;
     input->keyboard_allowed = keyboard;
     input->keyboard = (Keyboard){.target = input, .emit = emit_key};
+#ifdef HAVE_PORTAL_CLIPBOARD
+    if (session && keyboard && xdp_session_is_clipboard_enabled(session)) {
+        g_signal_connect(session, "selection-owner-changed", G_CALLBACK(selection_changed), input);
+        g_signal_connect(session, "selection-transfer", G_CALLBACK(transfer), input);
+    }
+#endif
 #ifdef HAVE_LIBEI
     const char *mapping;
     if (g_variant_lookup(properties, "mapping_id", "&s", &mapping) && *mapping) {
@@ -320,6 +396,13 @@ gboolean wayland_input_can_type(WaylandInput *input) {
     return input->keyboard_allowed && input->bus;
 }
 
+gboolean wayland_input_can_scroll(WaylandInput *input G_GNUC_UNUSED) {
+#ifdef HAVE_LIBEI
+    if (input->ei) return input->device && ei_device_has_capability(input->device, EI_DEVICE_CAP_SCROLL);
+#endif
+    return TRUE;
+}
+
 void wayland_input_type(WaylandInput *input, guint key, const char *text) {
     if (!wayland_input_can_type(input) || input->pending.length >= 32) return;
     size_t size = strlen(text) + 1;
@@ -332,8 +415,11 @@ void wayland_input_type(WaylandInput *input, guint key, const char *text) {
 
 void wayland_input_tap(WaylandInput *input, guint16 x, guint16 y, int button, PointerSpace fallback) {
     if (!wayland_input_ready(input) || input->pending.length >= 32) return;
-    Action *tap = g_new(Action, 1);
-    tap->button = button == 4 ? BTN_RIGHT : BTN_LEFT;
+    gboolean scroll = button == 8 || button == 16;
+    if (scroll ? !wayland_input_can_scroll(input) : (button != 1 && button != 4)) return;
+    Action *tap = g_new0(Action, 1);
+    if (scroll) tap->scroll = button == 8 ? -1 : 1;
+    else tap->button = button == 4 ? BTN_RIGHT : BTN_LEFT;
 #ifdef HAVE_LIBEI
     if (input->ei) {
         struct ei_region *r = input->region;
@@ -351,6 +437,7 @@ void wayland_input_tap(WaylandInput *input, guint16 x, guint16 y, int button, Po
 
 void wayland_input_free(WaylandInput *input) {
     wayland_input_cancel(input);
+    if (input->session) g_signal_handlers_disconnect_by_data(input->session, input);
     g_clear_pointer(&input->keyboard.map, xkb_keymap_unref);
     g_clear_object(&input->bus);
     g_free(input->session_path);

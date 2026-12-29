@@ -9,12 +9,13 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 
 
-def check(classes, control, flags=0):
+def check(classes, control, flags=0, scroll=False, paste=False):
     host, phone = socket.socketpair()
     signal, ready = socket.socketpair()
     host.settimeout(4)
     with host, phone, signal, ready, subprocess.Popen(
-        ['java', '-cp', classes, 'org.afardesk.TouchTest', str(flags)], stdin=phone, stdout=ready
+        ['java', '-cp', classes, 'org.afardesk.TouchTest', str(flags), str(scroll), str(paste)],
+        stdin=phone, stdout=ready
     ) as child:
         phone.close()
         ready.close()
@@ -32,16 +33,23 @@ def check(classes, control, flags=0):
             assert read(5) == (b'\x00KBD\x01' if control else bytes(5))
             host.sendall(struct.pack('>IB', flags | 1, 42))
             if control:
+                if flags:
+                    assert read(5) == b'\x00EXT\x01'
+                    extra = (0x10000000 if scroll else 0) | (0x08000000 if paste else 0)
+                    host.sendall(struct.pack('>I', flags | extra if extra else 0))
                 assert read(5) == bytes(5)
                 host.sendall(struct.pack('>I', 1))
                 signal.sendall(b'\x01')
                 assert read(10) == struct.pack('>BHHBHH', 1, 32768, 65535, 4, 0, 16384)
+                if scroll:
+                    assert read(10) == struct.pack('>BHHBHH', 16, 32768, 0, 8, 16384, 65535)
                 keyboard = flags & 0x40000000
                 if keyboard:
                     text = 'Hi 中文🙂'.encode()
-                    assert read(5 + len(text)) == struct.pack('>cI', b'T', len(text)) + text
+                    assert read(5 + len(text)) == struct.pack('>cI', b'P' if paste else b'T', len(text)) + text
+                    assert read(8) == struct.pack('>cI', b'T', 3) + b'abc'
                     assert read(5) == struct.pack('>cI', b'K', 28)
-                host.sendall(bytes([43]) + bytes(16 if keyboard else 8))
+                host.sendall(bytes([43]) + bytes(8 + 12 * bool(keyboard) + 8 * scroll))
                 assert read(5) == bytes(5)
                 host.sendall(struct.pack('>IB', 1, 44))
             assert child.wait(timeout=4) == 0
@@ -52,9 +60,14 @@ def check(classes, control, flags=0):
 
 
 with tempfile.TemporaryDirectory() as tmp:
-    subprocess.run(['javac', '-d', tmp, root/'android/src/org/afardesk/Connection.java',
-                    root/'tests/TouchTest.java'], check=True)
+    src = root/'android/src/org/afardesk'
+    subprocess.run(['javac', '-d', tmp, src/'Connection.java', src/'Viewport.java', src/'ScrollGesture.java',
+                    root/'tests/TouchTest.java', root/'tests/ViewportTest.java'], check=True)
+    subprocess.run(['java', '-cp', tmp, 'org.afardesk.ViewportTest'], check=True)
     check(tmp, True)
     check(tmp, True, 0x20000000)
     check(tmp, True, 0x60000000)
+    check(tmp, True, 0x20000000, True)
+    check(tmp, True, 0x60000000, True)
+    check(tmp, True, 0x60000000, True, True)
     check(tmp, False)

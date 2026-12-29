@@ -55,6 +55,7 @@ static const char *server_address(void) {
 static void read_pairing(gboolean restore_options) {
     g_autoptr(GKeyFile) file = pairing_load();
     paired = g_key_file_has_group(file, "pair");
+    set_checked(ui.paste, g_key_file_get_boolean(file, "pair", "paste", NULL));
     can_restore = pairing_auto(file, server_address());
     if (restore_options && can_restore) {
         set_checked(ui.remember, TRUE);
@@ -129,6 +130,14 @@ static void render(void) {
         authorizing ? "取消授权" : offering ? "取消配对" : host ? "停止共享" :
         !paired && !ssh_mode ? "显示二维码" : ssh_mode ? "开始 SSH 共享" : "临时共享屏幕");
     gtk_widget_set_sensitive(ui.allow, editable);
+    gtk_widget_set_visible(ui.paste_row, paired && checked(ui.allow) && !ssh_mode);
+    gtk_widget_set_sensitive(ui.paste, editable && !host);
+#ifndef HAVE_PORTAL_CLIPBOARD
+    if (using_wayland()) {
+        gtk_widget_set_sensitive(ui.paste, FALSE);
+        gtk_widget_set_tooltip_text(ui.paste_row, "当前版本需要使用支持剪贴板的 libportal 重新构建。");
+    }
+#endif
     gtk_widget_set_visible(ui.renew, available && !running && !host && using_wayland() &&
                            !ssh_mode && can_restore && checked(ui.allow));
     gtk_widget_set_sensitive(ui.renew, editable);
@@ -161,8 +170,20 @@ static void change_remember(void) {
 }
 
 static void change_access(void) {
-    if (syncing || host || !checked(ui.remember)) return;
-    if (can_restore) gtk_switch_set_active(GTK_SWITCH(ui.remember), FALSE);
+    if (syncing) return;
+    if (!host && checked(ui.remember) && can_restore) gtk_switch_set_active(GTK_SWITCH(ui.remember), FALSE);
+    render();
+}
+
+static void change_paste(void) {
+    if (syncing) return;
+    if (!pairing_set_paste(checked(ui.paste))) {
+        read_pairing(FALSE);
+        message("无法保存设置，请先停止共享和后台服务。");
+        return;
+    }
+    message(checked(ui.paste) ? "手机可通过电脑剪贴板输入中文。请勿用于密码等敏感内容。" :
+            "已关闭中文兼容输入。");
 }
 
 static gboolean confirm(const char *title, const char *detail, const char *accept) {
@@ -510,6 +531,7 @@ int main(int argc, char **argv) {
     g_signal_connect(ui.remember, "notify::active", G_CALLBACK(change_remember), NULL);
     g_signal_connect(ui.transport, "changed", G_CALLBACK(change_route), NULL);
     g_signal_connect(ui.allow, "notify::active", G_CALLBACK(change_access), NULL);
+    g_signal_connect(ui.paste, "notify::active", G_CALLBACK(change_paste), NULL);
     g_signal_connect(ui.renew, "clicked", G_CALLBACK(renew_keyboard), NULL);
     g_signal_connect(ui.forget, "clicked", G_CALLBACK(forget_phone), NULL);
     g_signal_connect(ui.share, "clicked", G_CALLBACK(toggle_host), NULL);

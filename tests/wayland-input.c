@@ -8,6 +8,7 @@
 #endif
 
 static GString *events;
+void mobile_paste_consumed(void) { g_assert_not_reached(); }
 static const PointerSpace fallback = {320, 240};
 
 static void position(double x, double y) {
@@ -29,6 +30,11 @@ void xdp_session_pointer_button(XdpSession *session G_GNUC_UNUSED, int code, Xdp
     button(code, state == XDP_BUTTON_PRESSED);
 }
 
+void xdp_session_pointer_axis_discrete(XdpSession *session G_GNUC_UNUSED, XdpDiscreteAxis axis, int steps) {
+    g_assert_cmpint(axis, ==, 0);
+    g_string_append_printf(events, "W%d", steps);
+}
+
 static void wait_for(const char *expected) {
     gint64 deadline = g_get_monotonic_time() + G_USEC_PER_SEC;
     while (events->len < strlen(expected) && g_get_monotonic_time() < deadline) {
@@ -42,6 +48,12 @@ static void wait_for(const char *expected) {
 static void two_taps(WaylandInput *input) {
     wayland_input_tap(input, 0, 0, 1, fallback);
     wayland_input_tap(input, 65535, 65535, 4, fallback);
+}
+
+static void scroll_both_ways(WaylandInput *input) {
+    g_assert_true(wayland_input_can_scroll(input));
+    wayland_input_tap(input, 0, 0, 16, fallback);
+    wayland_input_tap(input, 65535, 65535, 8, fallback);
 }
 
 #ifdef HAVE_LIBEI
@@ -64,6 +76,7 @@ static gboolean serve(int fd G_GNUC_UNUSED, GIOCondition condition G_GNUC_UNUSED
             struct eis_seat *seat = eis_client_new_seat(client, "test");
             eis_seat_configure_capability(seat, EIS_DEVICE_CAP_POINTER_ABSOLUTE);
             eis_seat_configure_capability(seat, EIS_DEVICE_CAP_BUTTON);
+            eis_seat_configure_capability(seat, EIS_DEVICE_CAP_SCROLL);
             eis_seat_configure_capability(seat, EIS_DEVICE_CAP_KEYBOARD);
 #ifdef HAVE_LIBEI_TEXT
             if (native_text) eis_seat_configure_capability(seat, EIS_DEVICE_CAP_TEXT);
@@ -78,6 +91,8 @@ static gboolean serve(int fd G_GNUC_UNUSED, GIOCondition condition G_GNUC_UNUSED
             eis_device_configure_name(device, "test");
             eis_device_configure_capability(device, EIS_DEVICE_CAP_POINTER_ABSOLUTE);
             eis_device_configure_capability(device, EIS_DEVICE_CAP_BUTTON);
+            g_assert_true(eis_event_seat_has_capability(event, EIS_DEVICE_CAP_SCROLL));
+            eis_device_configure_capability(device, EIS_DEVICE_CAP_SCROLL);
             eis_device_configure_capability(device, EIS_DEVICE_CAP_KEYBOARD);
 #ifdef HAVE_LIBEI_TEXT
             if (native_text) {
@@ -102,6 +117,10 @@ static gboolean serve(int fd G_GNUC_UNUSED, GIOCondition condition G_GNUC_UNUSED
             break;
         case EIS_EVENT_BUTTON_BUTTON:
             button(eis_event_button_get_button(event), eis_event_button_get_is_press(event));
+            break;
+        case EIS_EVENT_SCROLL_DISCRETE:
+            g_assert_cmpint(eis_event_scroll_get_discrete_dx(event), ==, 0);
+            g_string_append_printf(events, "W%d", eis_event_scroll_get_discrete_dy(event));
             break;
         case EIS_EVENT_KEYBOARD_KEY:
             g_string_append_printf(events, "%c%u", eis_event_keyboard_get_key_is_press(event) ? '+' : '-',
@@ -144,6 +163,8 @@ static void test_ei(void) {
     wait_for(native_text ? "(1692,0)L-Az!中文🙂+28-28" : "(1692,0)L-+42+30-30-42+44-44+42+2-2-42+28-28");
     two_taps(input);
     wait_for("(1692,0)L-(3383,1127)R-");
+    scroll_both_ways(input);
+    wait_for("(1692,0)W120(3383,1127)W-120");
     // Never complete a cancelled tap from a late compositor acknowledgement.
     two_taps(input);
     wayland_input_type(input, KEY_ENTER, "");
@@ -153,6 +174,7 @@ static void test_ei(void) {
     eis_device_pause(device);
     await_device(input, FALSE);
     g_assert_false(wayland_input_can_type(input));
+    g_assert_false(wayland_input_can_scroll(input));
     wayland_input_type(input, KEY_ENTER, "");
     two_taps(input);
     eis_device_resume(device);
@@ -170,6 +192,7 @@ int main(void) {
     g_setenv("XKB_DEFAULT_LAYOUT", "us", TRUE);
     g_assert_true(keyboard_key_allowed(KEY_TAB));
     g_assert_false(keyboard_key_allowed(KEY_LEFTCTRL));
+    g_assert_false(keyboard_key_allowed(KEY_PASTE));
     g_assert_false(keyboard_key_allowed(KEY_POWER));
     g_assert_true(keyboard_text_valid("Hi 中文🙂", strlen("Hi 中文🙂")));
     g_assert_false(keyboard_text_valid("", 0));
@@ -185,6 +208,8 @@ int main(void) {
     wayland_input_type(input, KEY_TAB, "");
     two_taps(input);
     wait_for("(0,0)(0,0)L-(319,239)R-");
+    scroll_both_ways(input);
+    wait_for("(0,0)W1(319,239)W-1");
     two_taps(input);
     wayland_input_cancel(input);
     wayland_input_tap(input, 32768, 32768, 4, fallback);
