@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from virtual_display import x11_display
 
 root = Path(__file__).resolve().parents[1]
 jar = root / 'android/build/zxing.jar'
@@ -104,11 +105,7 @@ with tempfile.TemporaryDirectory() as tmp:
             assert host.stdout.readline().strip() == 'waiting'
         # Real ximagesrc buffers must be returned on every disconnect.
         if shutil.which('Xvfb') and Path('/proc/self/maps').exists():
-            with process('Xvfb', '-displayfd', '1', '-nolisten', 'tcp', '-noreset',
-                         '-screen', '0', '320x240x24', '-wr') as display:
-                number = display.stdout.readline().strip()
-                assert number.isdigit()
-                env = dict(os.environ, DISPLAY=':' + number)
+            with x11_display(tmp, os.environ) as env:
                 with process(*service, env=env) as host:
                     assert host.stdout.readline().strip() == 'waiting'
                     maps = Path(f'/proc/{host.pid}/maps')

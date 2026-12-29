@@ -12,6 +12,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from virtual_display import x11_display
 
 host = Path(sys.argv[1]).resolve()
 
@@ -155,14 +156,7 @@ def check(root):
     wrapper.chmod(0o700)
     server['PATH'] = str(root) + ':' + server['PATH']
     records = root / 'server/afardesk/computers/guests'
-    auth = root / 'cookie'
-    auth.write_bytes(b'\xff\xff' + b''.join(struct.pack('>H', len(x)) + x for x in
-                     (b'', b'', b'MIT-MAGIC-COOKIE-1', os.urandom(16))))
-    with process(server, 'Xvfb', '-displayfd', '1', '-auth', auth, '-nolisten', 'tcp',
-                 '-screen', '0', '640x480x24', '-noreset') as display:
-        number = display.stdout.readline().decode().strip()
-        assert number.isdigit()
-        graphical = dict(server, XAUTHORITY=str(auth), DISPLAY=':' + number, XDG_SESSION_TYPE='x11')
+    with x11_display(root, server, '640x480') as graphical:
         with service(graphical, "desktop") as screen, service(server, "terminal") as shell:
             pair(server, client, b'7', "reject")
             pair(server, client, b'7', "cancel")

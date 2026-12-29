@@ -2,6 +2,7 @@
 #include "mobile.h"
 #include "computers.h"
 #include "pairing.h"
+#include "x11-capture.h"
 #include "wayland-input.h"
 #include "keyboard.h"
 #include <X11/Xlib.h>
@@ -310,6 +311,7 @@ static void release_capture(void) {
         bus_watch = 0;
     }
     if (pipeline) {
+        if (!session) capture_idle_x11(pipeline, sink);
         gst_element_set_state(pipeline, GST_STATE_NULL);
         gst_clear_object(&sink);
         gst_clear_object(&pipeline);

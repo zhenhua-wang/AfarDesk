@@ -81,7 +81,7 @@ if java
 endif
 if java and import('fs').exists('android/build/zxing.jar')
   render = executable('qr-test', 'tests/qr.c', dependencies: [gtk, qr])
-  test('android-relay', find_program('python3'), args: [files('tests/mobile.py'), host, render], timeout: 60)
+  test('android-relay', find_program('python3'), args: ['-B', files('tests/mobile.py'), host, render], timeout: 60)
 endif
 
 permissions = executable('permission-test', 'tests/permissions.c', 'src/pairing.c',
@@ -89,6 +89,9 @@ permissions = executable('permission-test', 'tests/permissions.c', 'src/pairing.
 test('sharing-permissions', permissions)
 test('computer-permissions', executable('computer-test', 'tests/computers.c', computer_protocol,
   dependencies: dependency('gio-2.0')))
+x11_capture = executable('x11-capture-test', 'tests/x11-capture.c',
+  dependencies: [dependency('x11'), dependency('gstreamer-app-1.0')])
+test('x11-capture-release', find_program('python3'), args: ['-B', files('tests/virtual_display.py'), x11_capture])
 test('relay', find_program('python3'), args: ['-B', files('tests/test_relay.py')], timeout: 10)
 test('pointer-mapping', executable('pointer-test', 'tests/pointer.c', dependencies: dependency('glib-2.0')))
 eis = dependency('libeis-1.0', version: '>=1.4', required: false)
