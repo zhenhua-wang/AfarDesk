@@ -23,6 +23,51 @@ static void approve_button(GtkWidget *button) {
     gtk_button_clicked(GTK_BUTTON(button));
 }
 
+static GtkWidget *find_text(GtkWidget *widget, const char *text) {
+    if (!gtk_widget_get_visible(widget)) return NULL;
+    if (GTK_IS_LABEL(widget) && !strcmp(gtk_label_get_text(GTK_LABEL(widget)), text)) return widget;
+    if (!GTK_IS_CONTAINER(widget)) return NULL;
+    g_autoptr(GList) children = gtk_container_get_children(GTK_CONTAINER(widget));
+    for (GList *it = children; it; it = it->next) {
+        GtkWidget *found = find_text(it->data, text);
+        if (found) return found;
+    }
+    return NULL;
+}
+
+static GtkWidget *computer_card(const char *action) {
+    GtkWidget *widget = find_text(ui.devices, action);
+    while (widget && !g_object_get_data(G_OBJECT(widget), "computer"))
+        widget = gtk_widget_get_parent(widget);
+    g_assert_nonnull(widget);
+    return widget;
+}
+
+static void check_access(void) {
+    g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(ui.count)), ==, "3");
+    g_assert_nonnull(find_text(ui.phone_card, "终端访问  不支持"));
+    GtkWidget *remote = computer_card("移除记录");
+    g_assert_nonnull(find_text(remote, "本机访问对方"));
+    g_assert_nonnull(find_text(remote, "查看桌面  已授权"));
+    g_assert_nonnull(find_text(remote, "键鼠控制  未授权"));
+    g_assert_nonnull(find_text(remote, "终端访问  已授权"));
+    g_assert_nonnull(find_text(remote, "查看桌面"));
+    g_assert_null(find_text(remote, "控制桌面"));
+    g_assert_nonnull(find_text(remote, "打开终端"));
+    g_assert_null(find_text(remote, "撤销授权"));
+
+    GtkWidget *guest = computer_card("撤销授权");
+    g_assert_nonnull(find_text(guest, "对方访问本机"));
+    g_assert_nonnull(find_text(guest, "查看桌面  未授权"));
+    g_assert_nonnull(find_text(guest, "键鼠控制  未授权"));
+    g_assert_nonnull(find_text(guest, "终端访问  已授权"));
+    g_assert_null(find_text(guest, "打开终端"));
+    g_assert_null(find_text(guest, "移除记录"));
+    approve_button(gtk_widget_get_ancestor(find_text(guest, "撤销授权"), GTK_TYPE_BUTTON));
+    g_assert_nonnull(find_text(ui.devices, "本机访问对方"));
+    g_assert_null(find_text(ui.devices, "撤销授权"));
+}
+
 static gboolean check_service(gpointer unused G_GNUC_UNUSED) {
     static int step;
     if (!checked_service || action != SERVICE_CHECK) return G_SOURCE_CONTINUE;
@@ -32,8 +77,9 @@ static gboolean check_service(gpointer unused G_GNUC_UNUSED) {
     switch (step++) {
     case 0:
         g_assert_true(paired && can_restore && service.enabled && !service.running);
-        g_assert_true(pc_has_remotes());
+        g_assert_true(pc_has_computers());
         g_assert_true(gtk_widget_get_mapped(ui.phone_card));
+        check_access();
         g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(ui.count)), ==, "2");
         gtk_button_clicked(GTK_BUTTON(ui.settings_btn));
         g_assert_true(gtk_widget_get_visible(ui.options));
@@ -95,6 +141,8 @@ static gboolean check_service(gpointer unused G_GNUC_UNUSED) {
         break;
     case 7:
         g_assert_true(!service.running && service.enabled);
+        g_assert_nonnull(find_text(ui.phone_card, "查看桌面  已授权"));
+        g_assert_nonnull(find_text(ui.phone_card, "键鼠控制  已授权"));
         g_assert_true(gtk_widget_get_sensitive(ui.allow));
         gtk_switch_set_active(GTK_SWITCH(ui.login), FALSE);
         break;
@@ -166,6 +214,8 @@ static gboolean check_pairing(gpointer unused G_GNUC_UNUSED) {
         g_assert_false(checked(ui.allow));
         g_assert_false(gtk_widget_get_visible(ui.paste_row));
         g_assert_false(checked(ui.remember));
+        g_assert_nonnull(find_text(ui.phone_card, "查看桌面  拟授权"));
+        g_assert_nonnull(find_text(ui.phone_card, "键鼠控制  不授予"));
         if (!gtk_widget_get_visible(ui.qr_image)) return G_SOURCE_CONTINUE;
         g_assert_nonnull(gtk_image_get_pixbuf(GTK_IMAGE(ui.qr_image)));
         if (!changed_policy) {

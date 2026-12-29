@@ -20,6 +20,12 @@ with tempfile.TemporaryDirectory() as tmp:
     remote = remotes / ('a' * 64 + '.ini')
     remote.write_text('[device]\nname=Studio\naccess=5\n')
     remote.chmod(0o600)
+    # Even identical names and record identifiers belong to separate directions.
+    guests = d/'afardesk/computers/guests'
+    guests.mkdir(mode=0o700)
+    guest = guests / remote.name
+    guest.write_text('[device]\nname=Studio\naccess=4\n')
+    guest.chmod(0o600)
     (d/'loginctl').write_text("""#!/bin/sh
 set -eu
 case "$1" in
@@ -91,3 +97,4 @@ echo "$1" >> actions
         'daemon-reload', 'start', 'disable', 'enable', 'kill', 'stop', 'disable', 'link', 'start',
         'terminal-enable', 'enable-linger', 'terminal-disable', 'disable-linger']
     assert (d/'running').exists() and remote.exists() and (d/'afardesk/phone.ini').exists()
+    assert not guest.exists()

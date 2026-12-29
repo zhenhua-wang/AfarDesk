@@ -39,10 +39,20 @@ window.afardesk { background: @canvas; }
 .afardesk .foot { font-size: 13px; color: @muted; }
 .afardesk .glyph { color: @muted; }
 .afardesk .phone-icon, .afardesk .computer-icon, .afardesk .guest-icon {
-  background: @pale; color: @accent; border-radius: 14px; min-width: 46px; min-height: 46px;
+  background: @pale; color: @accent; border-radius: 12px; min-width: 40px; min-height: 40px;
 }
-.afardesk .phone-icon { background: @mint; color: @positive; }
-.afardesk .guest-icon { min-width: 38px; min-height: 38px; border-radius: 12px; }
+.afardesk .direction {
+  font-size: 12px; font-weight: 600; background: @pale; color: @accent;
+  border-radius: 7px; padding: 2px 8px;
+}
+.afardesk .phone-icon, .afardesk .guest-icon, .afardesk .direction.incoming {
+  background: @mint; color: @positive;
+}
+.afardesk .permission {
+  background: @canvas; color: @muted; border-radius: 7px;
+  font-size: 12px; padding: 6px 3px; font-weight: 500;
+}
+.afardesk .permission.allowed { color: @ink; background: alpha(@accent, 0.10); font-weight: 600; }
 .afardesk .badge {
   font-size: 12px; font-weight: 600; color: @muted; background: @canvas;
   border-radius: 24px; padding: 4px 10px;

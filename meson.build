@@ -22,7 +22,8 @@ host_deps = [dependency('libvncserver'), portal, xxhash,
   dependency('x11'), dependency('xtst'), dependency('openssl', version: '>=3'), dependency('libturbojpeg', version: '>=3')]
 assets = import('gnome').compile_resources('desktop-assets', 'src/desktop.gresource.xml',
   source_dir: ['src', 'android/res/drawable-nodpi'], c_name: 'afardesk')
-dashboard = ['src/desktop.c', 'src/service.c', 'src/pairing.c', 'src/computers.c', 'src/pc-ui.c', 'src/pc-terminal.c', assets]
+computer_protocol = ['src/computers.c', 'src/pc-protocol.c']
+dashboard = ['src/desktop.c', 'src/service.c', 'src/pairing.c', computer_protocol, 'src/pc-ui.c', 'src/pc-terminal.c', assets]
 desktop = ['src/main.c', dashboard]
 executable('afardesk', desktop, dependencies: [gtk, viewer, qr], install: true)
 host_link_args = ['-Wl,--gc-sections']
@@ -48,7 +49,6 @@ endif
 xkb = dependency('xkbcommon')
 host_deps += [xkb, dependency('x11-xcb'), dependency('xkbcommon-x11')]
 input_sources = ['src/keyboard.c', 'src/wayland-input.c']
-computer_protocol = ['src/computers.c', 'src/pc-protocol.c']
 computer_sources = computer_protocol + ['src/pc-client.c', 'src/pc-server.c', 'src/pc-ssh.c']
 host = executable('afardesk-host', 'src/host.c', 'src/mobile.c', 'src/frame-diff.c', 'src/pairing.c', 'src/x11-paste.c', input_sources,
   computer_sources,

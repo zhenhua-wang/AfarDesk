@@ -19,10 +19,10 @@ static ServiceAction action;
 static GtkWidget *viewer, *session_window;
 static GSubprocess *host, *viewer_process;
 static char *pc_name;
-static gboolean mobile, offering, paired, can_restore;
+static gboolean mobile, offering, paired, can_restore, saved_control;
 static gboolean stopping, closing, connected, checked_service, syncing;
 static gboolean handoff, authorizing;
-static gboolean refresh_offer;
+static gboolean refresh_offer, foreground_ready;
 static SessionPath temporary_path;
 
 static void toggle_host(void);
@@ -62,9 +62,10 @@ static void read_pairing(gboolean restore_options) {
     set_checked(ui.paste, g_key_file_get_boolean(file, "pair", "paste", NULL));
     if (paired) set_checked(ui.direct, !pairing_allows_relay(file));
     can_restore = pairing_auto(file, server_address());
+    saved_control = can_restore && g_key_file_get_boolean(file, "auto", "control", NULL);
     if (restore_options && can_restore) {
         set_checked(ui.remember, TRUE);
-        set_checked(ui.allow, g_key_file_get_boolean(file, "auto", "control", NULL));
+        set_checked(ui.allow, saved_control);
     }
 }
 
@@ -89,6 +90,26 @@ static const char *host_message(int code) {
     }
 }
 
+static void render_phone(SessionPath path) {
+    gboolean ssh = route() == SSH;
+    // Until the host confirms sharing, the switches describe proposed access.
+    AccessPhase phase = foreground_ready ? (can_restore ? ACCESS_SAVED : ACCESS_TEMPORARY) :
+                        host || ssh || !paired ? ACCESS_PROPOSED : ACCESS_SAVED;
+    gboolean control = phase == ACCESS_SAVED ? saved_control : checked(ui.allow);
+    unsigned access = phase == ACCESS_SAVED && !can_restore ? 0 : PC_VIEW | (control ? PC_CONTROL : 0);
+    const char *detail = ssh ? "SSH 临时共享权限" :
+        path != PATH_IDLE ? "已连接" :
+        !paired ? "扫码后申请以下权限" :
+        phase == ACCESS_PROPOSED ? "正在申请以下权限" :
+        phase == ACCESS_TEMPORARY ? "已配对 · 本次共享权限" :
+        can_restore ? "已配对 · 已保存授权" : "已配对 · 待授权";
+    gtk_label_set_text(GTK_LABEL(ui.phone_action), paired ? "管理手机访问权限" : "用手机连接本机");
+    gtk_label_set_text(GTK_LABEL(ui.phone), ssh ? "SSH 共享" : paired ? "Android 手机" : "添加手机");
+    gtk_label_set_text(GTK_LABEL(ui.phone_detail), detail);
+    desktop_phone_access(&ui, access, phase);
+    gtk_widget_set_visible(ui.forget, paired && !ssh);
+}
+
 static void render(void) {
     gboolean running = service.running && can_restore && !host && !service.phone_error;
     gboolean in_call = running && service.path != PATH_IDLE;
@@ -99,7 +120,7 @@ static void render(void) {
     gboolean blocked = route() == CUSTOM && checked(ui.direct);
     SessionPath path = running ? service.path : temporary_path;
     desktop_path(&ui, path, (running && !service.retrying) ||
-                 (host && mobile && !offering && !authorizing && paired));
+                 (foreground_ready && mobile && paired));
     gboolean available = checked_service && service.available;
     const char *badge = !checked_service ? "检测中" : !available ? "不可用" : busy ? "处理中" :
                         service.running ? "运行中" : service.failed ? "启动失败" : "未启动";
@@ -125,13 +146,7 @@ static void render(void) {
 
     gtk_widget_set_visible(ui.invitation, qr);
     pc_phone_status(paired, qr || offering || host || route() != AUTOMATIC);
-    gtk_label_set_text(GTK_LABEL(ui.phone_action), paired ? "管理已配对手机" : "添加手机");
-    gtk_label_set_text(GTK_LABEL(ui.phone), ssh_mode ? "SSH 共享" : paired ? "Android 手机" : "添加手机");
-    gtk_label_set_text(GTK_LABEL(ui.phone_detail), ssh_mode ? "通过 SSH 隧道临时共享桌面" :
-        path != PATH_IDLE ? (checked(ui.allow) ? "已连接 · 可控制" : "已连接 · 仅查看") :
-        paired ? (checked(ui.allow) ? "已配对 · 可控制" : "已配对 · 仅查看") :
-        qr ? "使用 Android 手机扫码配对" : "扫码后可从 Android 手机访问本机");
-    gtk_widget_set_visible(ui.forget, paired);
+    render_phone(path);
     gtk_widget_set_sensitive(ui.forget, !busy && !host && !running);
     gtk_widget_set_visible(ui.guide, running && !host && !in_call);
     gtk_widget_set_visible(ui.share, !running || host || in_call);
@@ -307,7 +322,7 @@ static void service_changed(ServiceInfo next, gboolean failed) {
         else if (service.running && service.path != PATH_IDLE) message("结束本次共享后，手机仍可重新连接。停止服务会阻止新的连接。");
         else if (service.running) message("远程桌面已开启，关闭窗口后已授权的设备仍可连接。");
         else if (paired) message("开启「远程桌面」后，已授权的手机和电脑可以连接本机。");
-        else if (pc_has_remotes()) message("电脑之间仅使用 P2P 直连。");
+        else if (pc_has_computers()) message("电脑之间仅使用 P2P 直连。");
         else message("默认仅查看。可在「共享设置」开启远程控制。");
     }
     // A stopped user service stays stopped when the dashboard opens.
@@ -324,7 +339,7 @@ static void host_done(GObject *obj, GAsyncResult *result, gpointer data G_GNUC_U
     gboolean reoffer = refresh_offer;
     if (stopping) code = HOST_OK;
     g_clear_object(&host);
-    offering = stopping = handoff = authorizing = refresh_offer = FALSE;
+    offering = stopping = handoff = authorizing = refresh_offer = foreground_ready = FALSE;
     temporary_path = PATH_IDLE;
     gtk_image_clear(GTK_IMAGE(ui.qr_image));
     gtk_widget_hide(ui.qr_image);
@@ -363,6 +378,7 @@ static void mobile_status(const char *event) {
         can_restore = FALSE;
         set_checked(ui.remember, FALSE);
     } else if (!strcmp(event, "waiting")) {
+        foreground_ready = TRUE;
         temporary_path = PATH_IDLE;
         read_pairing(FALSE);
         message(checked(ui.remember) && !can_restore ? "本次可共享。下次连接需要重新授权。" :
@@ -371,6 +387,7 @@ static void mobile_status(const char *event) {
         temporary_path = PATH_IDLE;
         message("正在重新连接中继…");
     } else if (path != PATH_IDLE) {
+        foreground_ready = TRUE;
         temporary_path = path;
         gtk_image_clear(GTK_IMAGE(ui.qr_image));
         gtk_widget_hide(ui.qr_image);
@@ -389,6 +406,8 @@ static void ready(GObject *obj, GAsyncResult *result, gpointer data) {
         mobile_status(line);
         g_data_input_stream_read_line_async(stream, G_PRIORITY_DEFAULT, NULL, ready, g_object_ref(host));
     } else {
+        foreground_ready = TRUE;
+        render();
         g_autofree char *text = g_strdup_printf("SSH 共享中  ·  %s  ·  会话码   %s",
             checked(ui.allow) ? "可控制" : "仅查看", line);
         message(text);
@@ -515,7 +534,9 @@ static void initialized(void) {
     connected = TRUE;
     gtk_widget_grab_focus(viewer);
     g_autofree char *title = pc_name ?
-        g_strdup_printf("%s  ·  P2P 直连  ·  F11 全屏", pc_name) : g_strdup("AfarDesk  ·  已连接");
+        g_strdup_printf("%s  ·  %s  ·  P2P 直连  ·  F11 全屏", pc_name,
+                        vnc_display_get_read_only(VNC_DISPLAY(viewer)) ? "仅查看" : "可控制") :
+        g_strdup("AfarDesk  ·  已连接");
     gtk_window_set_title(GTK_WINDOW(session_window), title);
 }
 
@@ -649,7 +670,7 @@ int main(int argc, char **argv) {
     render();
     gtk_widget_show(ui.window);
     service_watch(service_changed);
-    if (!paired && !pc_has_remotes() && route() == AUTOMATIC) start_host(SHARE);
+    if (!paired && !pc_has_computers() && route() == AUTOMATIC) start_host(SHARE);
     gtk_main();
     return 0;
 }
