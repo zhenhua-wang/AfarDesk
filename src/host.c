@@ -257,7 +257,8 @@ static gboolean tick(gpointer unused G_GNUC_UNUSED) {
         height = info.height;
         if (relay) {
             if (width * height > 16777216) return fail(HOST_RESOLUTION, "Mobile capture exceeds 16 megapixels");
-            // The mobile worker now pulls frames on demand. No 8 ms polling while idle.
+            // Return the probe frame before the mobile worker can stop X11 capture.
+            gst_clear_sample(&sample);
             mobile_ready((Capture){
                 .pipeline = session ? NULL : pipeline, .sink = sink, .width = width, .height = height,
                 .tap = control ? mobile_tap : NULL, .cancel_input = cancel_input,

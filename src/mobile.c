@@ -305,6 +305,15 @@ static gboolean send_jpeg(Stream *stream, const unsigned char *data, int size, g
     return write_bytes(stream->channel, data, size);
 }
 
+static void idle_x11(Capture source) {
+    if (!source.pipeline) return;
+    // Return queued frames while ximagesrc still owns its X11 buffer pool.
+    // Going straight to READY can close the display before appsink releases them.
+    gst_element_set_state(source.pipeline, GST_STATE_PAUSED);
+    gst_element_set_state(GST_ELEMENT(source.sink), GST_STATE_NULL);
+    gst_element_set_state(source.pipeline, GST_STATE_READY);
+}
+
 static void stream_frames(BIO *channel, int fd, AfarNet *net) {
     Frame frame = {.encoder = tj3Init(TJINIT_COMPRESS)};
     if (!frame.encoder) return;
@@ -353,7 +362,6 @@ static void stream_frames(BIO *channel, int fd, AfarNet *net) {
             !send_jpeg(&stream, frame.jpeg, length, allow_input)) break;
         allow_input = capture.tap != NULL;
     }
-    if (capture.pipeline) gst_element_set_state(capture.pipeline, GST_STATE_READY);
     tj3Free(frame.jpeg);
     tj3Destroy(frame.encoder);
 }
@@ -438,6 +446,7 @@ static gboolean authenticate_phone(Pairing *p, BIO *channel, int fd) {
     if (!p->net) report("relay");
     unsigned char mode = capture.tap != NULL;
     if (write_bytes(channel, &mode, 1)) stream_frames(channel, fd, p->net);
+    idle_x11(capture);
     if (mobile.release_capture) change_capture(release_capture, -1);
     else g_main_context_invoke(NULL, reset_input, NULL);
     return TRUE;
@@ -588,7 +597,8 @@ void mobile_start(Mobile options) {
 }
 
 void mobile_ready(Capture options) {
-    if (options.pipeline) gst_element_set_state(options.pipeline, GST_STATE_READY);
+    // A service starts capture only once the phone has authenticated.
+    if (!mobile.release_capture) idle_x11(options);
     g_mutex_lock(&capture_mutex);
     capture = options;
     changing_capture = FALSE;

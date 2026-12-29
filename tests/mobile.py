@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from pathlib import Path
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,8 +13,8 @@ src = root / 'android/src/org/afardesk'
 
 
 @contextmanager
-def process(*cmd):
-    with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as proc:
+def process(*cmd, env=None):
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True, env=env) as proc:
         try:
             yield proc
         finally:
@@ -100,6 +101,22 @@ with tempfile.TemporaryDirectory() as tmp:
             phone('replay')
             assert host.stdout.readline().strip() == 'retrying'
             assert host.stdout.readline().strip() == 'waiting'
+        # Real ximagesrc buffers must be returned on every disconnect.
+        if shutil.which('Xvfb') and Path('/proc/self/maps').exists():
+            with process('Xvfb', '-displayfd', '1', '-nolisten', 'tcp', '-noreset',
+                         '-screen', '0', '320x240x24', '-wr') as display:
+                number = display.stdout.readline().strip()
+                assert number.isdigit()
+                env = dict(os.environ, DISPLAY=':' + number)
+                with process(*service, env=env) as host:
+                    assert host.stdout.readline().strip() == 'waiting'
+                    maps = Path(f'/proc/{host.pid}/maps')
+                    baseline = maps.read_text().count('/SYSV')
+                    for _ in range(3):
+                        phone('resume')
+                        assert host.stdout.readline().strip() == 'relay'
+                        assert host.stdout.readline().strip() == 'waiting'
+                        assert maps.read_text().count('/SYSV') == baseline, 'Leaked X11 frame'
         png.unlink()
         with process(*cmd) as host:
             while host.stdout.readline().strip() == 'retrying':
