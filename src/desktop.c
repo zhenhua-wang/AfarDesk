@@ -62,72 +62,113 @@ static void titlebar(Desktop *ui) {
     gtk_menu_button_set_popover(GTK_MENU_BUTTON(ui->ssh_menu), popover);
 }
 
-static GtkWidget *permission_bar(GtkWidget *box) {
-    GtkWidget *bar = pack(box, row(6), FALSE);
-    gtk_box_set_homogeneous(GTK_BOX(bar), TRUE);
-    return bar;
+const char *desktop_access_summary(unsigned mask) {
+    if (!(mask & PC_VIEW)) return mask & PC_TERMINAL ? "仅限终端" : "等待授权";
+    if (mask & PC_TERMINAL) return mask & PC_CONTROL ? "桌面可控 · 终端可用" : "桌面只读 · 终端可用";
+    return mask & PC_CONTROL ? "可查看和控制桌面" : "仅可查看桌面";
 }
 
-static GtkWidget *permission_label(GtkWidget *bar, const char *text) {
-    GtkWidget *item = pack(bar, label(text, "permission"), TRUE);
-    gtk_label_set_xalign(GTK_LABEL(item), .5);
-    return item;
+static GtkWidget *permission_item(GtkWidget *box, const char *name) {
+    GtkWidget *line = pack(box, row(14), FALSE);
+    gtk_widget_set_size_request(line, -1, 31);
+    pack(line, label(name, "secondary"), TRUE);
+    return pack(line, label("", "permission"), FALSE);
 }
 
-static void permission(GtkWidget *item, const char *name, gboolean allowed, AccessPhase phase) {
+static void permission(GtkWidget *item, gboolean allowed, AccessPhase phase) {
     const char *state = phase == ACCESS_PROPOSED ? (allowed ? "拟授权" : "不授予") :
                         !allowed ? "未授权" : phase == ACCESS_TEMPORARY ? "仅本次" : "已授权";
-    g_autofree char *text = g_strconcat(name, "  ", state, NULL);
-    gtk_label_set_text(GTK_LABEL(item), text);
+    gtk_label_set_text(GTK_LABEL(item), state);
     GtkStyleContext *css = gtk_widget_get_style_context(item);
     if (allowed) gtk_style_context_add_class(css, "allowed");
     else gtk_style_context_remove_class(css, "allowed");
 }
 
-void desktop_access_row(GtkWidget *box, unsigned mask, AccessPhase phase) {
-    GtkWidget *bar = permission_bar(box);
-    permission(permission_label(bar, ""), "查看桌面", mask & PC_VIEW, phase);
-    permission(permission_label(bar, ""), "键鼠控制", mask & PC_CONTROL, phase);
-    permission(permission_label(bar, ""), "终端访问", mask & PC_TERMINAL, phase);
+void desktop_permissions(GtkWidget *box, unsigned mask, AccessPhase phase) {
+    GtkWidget *list = pack(box, column(0), FALSE);
+    permission(permission_item(list, "查看桌面"), mask & PC_VIEW, phase);
+    permission(permission_item(list, "键鼠控制"), mask & PC_CONTROL, phase);
+    permission(permission_item(list, "终端访问"), mask & PC_TERMINAL, phase);
 }
 
 void desktop_phone_access(Desktop *ui, unsigned mask, AccessPhase phase) {
-    permission(ui->phone_view, "查看桌面", mask & PC_VIEW, phase);
-    permission(ui->phone_control, "键鼠控制", mask & PC_CONTROL, phase);
+    permission(ui->phone_view, mask & PC_VIEW, phase);
+    permission(ui->phone_control, mask & PC_CONTROL, phase);
+    const char *scope = phase == ACCESS_TEMPORARY ? "仅本次 · " :
+                        phase == ACCESS_PROPOSED ? "拟授权 · " : "";
+    g_autofree char *summary = g_strconcat(scope, desktop_access_summary(mask), NULL);
+    gtk_label_set_text(GTK_LABEL(ui->phone_summary), summary);
 }
 
-static void phone_card(Desktop *ui) {
-    ui->phone_card = pack(ui->devices, style(column(0), "panel"), FALSE);
-    GtkWidget *body = pack(ui->phone_card, column(11), FALSE);
-    inset(body, 16, 14);
-    GtkWidget *head = pack(body, row(10), FALSE);
-    pack(head, style(icon("phone-symbolic", 23), "phone-icon"), FALSE);
-    GtkWidget *name = pack(head, column(3), TRUE);
-    gtk_widget_set_valign(name, GTK_ALIGN_CENTER);
-    GtkWidget *title = pack(name, row(8), FALSE);
-    ui->phone = pack(title, label("Android 手机", "device-title"), FALSE);
-    pack(title, style(label("对方访问本机", "direction"), "incoming"), FALSE);
-    ui->phone_detail = pack(name, label("", "secondary"), FALSE);
-    ui->path = pack(head, label("", "path"), FALSE);
-    gtk_widget_set_valign(ui->path, GTK_ALIGN_CENTER);
-    ui->forget = pack(head, style(button("解除配对", "quiet"), "minor"), FALSE);
-    gtk_widget_set_tooltip_text(ui->forget, "解除手机配对");
-    atk_object_set_name(gtk_widget_get_accessible(ui->forget), "解除手机配对");
+static GtkWidget *menu_content(GtkWidget *trigger, int width) {
+    GtkWidget *popover = style(gtk_popover_new(trigger), "desk-popover");
+    GtkWidget *box = column(8);
+    inset(box, 16, 14);
+    gtk_widget_set_size_request(box, width, -1);
+    gtk_container_add(GTK_CONTAINER(popover), box);
+    gtk_menu_button_set_popover(GTK_MENU_BUTTON(trigger), popover);
+    return box;
+}
 
-    GtkWidget *bar = permission_bar(body);
-    ui->phone_view = permission_label(bar, "");
-    ui->phone_control = permission_label(bar, "");
-    permission_label(bar, "终端访问  不支持");
-    ui->invitation = pack(body, column(6), FALSE);
-    ui->qr_image = pack(ui->invitation, style(gtk_image_new(), "qr"), FALSE);
-    gtk_widget_set_halign(ui->qr_image, GTK_ALIGN_CENTER);
-    GtkWidget *tip = pack(ui->invitation, label("在手机端点「扫码添加电脑」", "secondary"), FALSE);
-    gtk_label_set_xalign(GTK_LABEL(tip), .5);
-    GtkWidget *actions = pack(body, row(9), FALSE);
-    ui->share = pack(actions, button("显示二维码", "blue"), FALSE);
-    ui->settings_btn = pack(actions, symbol_button("preferences-system-symbolic", "共享设置", "aux"), FALSE);
-    ui->guide = pack(actions, label("在手机端点「连接」", "secondary"), TRUE);
-    gtk_label_set_xalign(GTK_LABEL(ui->guide), 1);
+GtkWidget *desktop_details(GtkWidget *line, const char *name, const char *direction) {
+    GtkWidget *more = pack(line, style(style(gtk_menu_button_new(), "quiet"), "icon"), FALSE);
+    gtk_widget_set_valign(more, GTK_ALIGN_CENTER);
+    gtk_container_add(GTK_CONTAINER(more), icon("view-more-horizontal-symbolic", 18));
+    g_autofree char *tip = g_strdup_printf("%s · %s · 权限与管理", name, direction);
+    gtk_widget_set_tooltip_text(more, tip);
+    atk_object_set_name(gtk_widget_get_accessible(more), tip);
+    GtkWidget *box = menu_content(more, 230);
+    GtkWidget *heading = pack(box, column(3), FALSE);
+    GtkWidget *title = pack(heading, label(name, "device-title"), FALSE);
+    gtk_label_set_max_width_chars(GTK_LABEL(title), 24);
+    gtk_label_set_ellipsize(GTK_LABEL(title), PANGO_ELLIPSIZE_END);
+    gtk_widget_set_tooltip_text(title, name);
+    pack(heading, label(direction, "secondary"), FALSE);
+    return box;
+}
+
+GtkWidget *desktop_menu_action(GtkWidget *box, const char *text, const char *css) {
+    GtkWidget *action = pack(box, button(text, css), FALSE);
+    g_signal_connect_swapped(action, "clicked", G_CALLBACK(gtk_popover_popdown), gtk_widget_get_parent(box));
+    return action;
+}
+
+static void phone_card(Desktop *ui, GtkWidget *panel) {
+    ui->phone_card = pack(panel, row(10), FALSE);
+    inset(ui->phone_card, 16, 16);
+    GtkWidget *phone = pack(ui->phone_card, style(icon("phone-symbolic", 21), "phone-icon"), FALSE);
+    ui->qr_image = pack(ui->phone_card, style(gtk_image_new(), "qr"), FALSE);
+    gtk_widget_set_margin_end(ui->qr_image, 10);
+    gtk_widget_set_valign(ui->qr_image, GTK_ALIGN_CENTER);
+    g_object_bind_property(ui->qr_image, "visible", phone, "visible", G_BINDING_INVERT_BOOLEAN);
+    GtkWidget *line = ui->phone_line = pack(ui->phone_card, row(10), TRUE);
+    gtk_widget_set_valign(line, GTK_ALIGN_CENTER);
+    GtkWidget *name = pack(line, column(4), TRUE);
+    gtk_widget_set_valign(name, GTK_ALIGN_CENTER);
+    ui->phone = pack(name, label("", "device-title"), FALSE);
+    ui->phone_summary = pack(name, label("", "secondary"), FALSE);
+    ui->invitation = pack(line, column(10), FALSE);
+    GtkWidget *tip = pack(ui->invitation, label("用手机打开 AfarDesk\n点「扫码添加电脑」", "secondary"), FALSE);
+    gtk_widget_set_margin_top(tip, 5);
+    GtkWidget *configure = pack(ui->invitation, style(button("共享设置", "aux"), "minor"), FALSE);
+    gtk_widget_set_halign(configure, GTK_ALIGN_START);
+    ui->path = pack(line, label("", "path"), FALSE);
+    gtk_widget_set_valign(ui->path, GTK_ALIGN_CENTER);
+    GtkWidget *actions = pack(line, row(10), FALSE);
+    ui->share = pack(actions, style(button("显示二维码", "outline"), "minor"), FALSE);
+    GtkWidget *box = ui->phone_menu = desktop_details(actions, "共享权限", "对方访问本机");
+    ui->phone_detail = pack(box, label("", "desc"), FALSE);
+    GtkWidget *list = pack(box, column(0), FALSE);
+    ui->phone_view = permission_item(list, "查看桌面");
+    ui->phone_control = permission_item(list, "键鼠控制");
+    gtk_label_set_text(GTK_LABEL(permission_item(list, "终端访问")), "不支持");
+    divider(box);
+    ui->settings_btn = desktop_menu_action(box, "共享设置", "choice");
+    ui->forget = desktop_menu_action(box, "解除配对", "stop");
+    gtk_widget_set_tooltip_text(ui->forget, "请先停止手机共享，再解除配对");
+    gtk_widget_show_all(box);
+
+    g_signal_connect_swapped(configure, "clicked", G_CALLBACK(gtk_button_clicked), ui->settings_btn);
 }
 
 static GtkWidget *device_menu(Desktop *ui) {
@@ -156,35 +197,62 @@ static GtkWidget *device_menu(Desktop *ui) {
     return add;
 }
 
+static GtkWidget *device_group(GtkWidget *list, GtkWidget **group, const char *title, gboolean incoming) {
+    *group = pack(list, column(9), FALSE);
+    GtkWidget *heading = pack(*group, row(7), FALSE);
+    GtkWidget *arrow = label(incoming ? "↙" : "↗", "arrow");
+    pack(heading, style(arrow, incoming ? "incoming" : "outgoing"), FALSE);
+    pack(heading, label(title, "direction"), FALSE);
+    return pack(*group, style(column(0), "panel"), FALSE);
+}
+
 static void devices(Desktop *ui) {
-    GtkWidget *left = pack(ui->home, column(14), TRUE);
-    gtk_widget_set_size_request(left, 454, -1);
+    GtkWidget *left = pack(ui->home, column(20), TRUE);
+    gtk_widget_set_size_request(left, 400, -1);
     GtkWidget *header = pack(left, row(10), FALSE);
     pack(header, label("我的设备", "section-title"), FALSE);
-    ui->count = pack(header, style(label("", "badge"), "device-count"), FALSE);
+    ui->count = pack(header, label("", "device-count"), FALSE);
     gtk_widget_set_tooltip_text(ui->count, "按访问方向统计配对记录。同名设备不会自动合并。");
     gtk_widget_set_valign(ui->count, GTK_ALIGN_CENTER);
     ui->add = device_menu(ui);
     gtk_box_pack_end(GTK_BOX(header), ui->add, FALSE, FALSE, 0);
     GtkWidget *scroll = ui->device_scroll = pack(left, gtk_scrolled_window_new(NULL, NULL), TRUE);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
-    gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(scroll), 390);
-    ui->devices = column(13);
+    gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(scroll), 310);
+    ui->devices = column(22);
     gtk_container_add(GTK_CONTAINER(scroll), ui->devices);
-    gtk_widget_set_margin_bottom(ui->devices, 6);
-    phone_card(ui);
+    gtk_widget_set_margin_bottom(ui->devices, 4);
+    ui->remotes = device_group(ui->devices, &ui->outgoing, "本机访问对方", FALSE);
+    GtkWidget *incoming = device_group(ui->devices, &ui->incoming, "对方访问本机", TRUE);
+    phone_card(ui, incoming);
+    ui->phone_divider = divider(incoming);
+    ui->guests = pack(incoming, column(0), FALSE);
+}
+
+static void startup_settings(Desktop *ui, GtkWidget *access) {
+    ui->startup = pack(access, style(style(gtk_menu_button_new(), "quiet"), "startup"), FALSE);
+    GtkWidget *title = row(12);
+    pack(title, icon("preferences-system-symbolic", 18), FALSE);
+    pack(title, label("启动设置", "row-title"), TRUE);
+    pack(title, icon("go-next-symbolic", 13), FALSE);
+    gtk_container_add(GTK_CONTAINER(ui->startup), title);
+    GtkWidget *prefs = menu_content(ui->startup, 290);
+    pack(prefs, label("启动设置", "heading"), FALSE);
+    ui->login = setting_switch(setting(prefs, "avatar-default-symbolic", "登录后启动桌面服务", NULL),
+                               "登录后启动桌面服务");
+    divider(prefs);
+    GtkWidget *line = setting(prefs, "system-shutdown-symbolic", "终端开机可用", "登录桌面前可连接");
+    ui->linger_btn = pack(line, style(button("设置", "aux"), "minor"), FALSE);
+    g_signal_connect_swapped(ui->linger_btn, "clicked", G_CALLBACK(gtk_popover_popdown), gtk_widget_get_parent(prefs));
+    gtk_widget_show_all(prefs);
 }
 
 static void local_computer(Desktop *ui) {
-    ui->sidebar = pack(ui->home, column(14), FALSE);
-    gtk_widget_set_size_request(ui->sidebar, 358, -1);
-    GtkWidget *header = pack(ui->sidebar, row(10), FALSE);
-    gtk_widget_set_size_request(header, -1, 40);
-    pack(header, label("本机服务", "section-title"), TRUE);
-    pack(header, label("仅限已授权设备", "secondary"), FALSE);
-    GtkWidget *card = pack(ui->sidebar, style(column(0), "panel"), FALSE);
+    GtkWidget *card = pack(ui->home, style(column(0), "panel"), FALSE);
+    gtk_widget_set_size_request(card, 292, -1);
+    gtk_widget_set_valign(card, GTK_ALIGN_START);
     GtkWidget *sky = pack(card, style(column(0), "landscape"), FALSE);
-    gtk_widget_set_size_request(sky, -1, 130);
+    gtk_widget_set_size_request(sky, -1, 156);
     GtkWidget *caption = pack(sky, column(4), TRUE);
     gtk_widget_set_valign(caption, GTK_ALIGN_END);
     inset(caption, 20, 17);
@@ -193,24 +261,18 @@ static void local_computer(Desktop *ui) {
     gtk_widget_set_tooltip_text(host, g_get_host_name());
     GtkWidget *os = pack(caption, row(7), FALSE);
     pack(os, icon("video-display-symbolic", 15), FALSE);
-    pack(os, label(using_wayland() ? "本机   ·   Linux / Wayland" : "本机   ·   Linux / X11", "system"), FALSE);
+    pack(os, label(using_wayland() ? "本机  ·  Linux / Wayland" : "本机  ·  Linux / X11", "system"), FALSE);
     GtkWidget *access = pack(card, column(0), FALSE);
-    inset(access, 18, 5);
-    ui->service_btn = service_line(access, "video-display-symbolic", "远程桌面", "允许手机和电脑连接", &ui->badge);
-    gtk_widget_set_tooltip_text(ui->service_btn, "启停手机和电脑的远程桌面连接");
+    inset(access, 19, 8);
+    GtkWidget *title = pack(access, label("本机服务", "heading"), FALSE);
+    gtk_widget_set_margin_top(title, 10);
+    ui->service_btn = service_line(access, "video-display-symbolic", "远程桌面", &ui->badge);
+    gtk_widget_set_tooltip_text(ui->service_btn, "允许已授权的手机和电脑连接桌面");
     divider(access);
-    ui->terminal_btn = service_line(access, "utilities-terminal-symbolic", "远程终端",
-                                    "仅已授权的电脑", &ui->terminal_badge);
-    gtk_widget_set_tooltip_text(ui->terminal_btn, "启停通过 P2P 连接的系统终端");
-    GtkWidget *startup = pack(ui->sidebar, style(column(0), "panel"), FALSE);
-    access = pack(startup, column(0), FALSE);
-    inset(access, 18, 12);
-    pack(access, label("启动设置", "heading"), FALSE);
-    ui->login = setting_switch(setting(access, "avatar-default-symbolic", "登录后启动桌面服务", NULL),
-                               "登录后启动桌面服务");
+    ui->terminal_btn = service_line(access, "utilities-terminal-symbolic", "远程终端", &ui->terminal_badge);
+    gtk_widget_set_tooltip_text(ui->terminal_btn, "允许已授权的电脑通过 P2P 连接系统终端");
     divider(access);
-    GtkWidget *line = setting(access, "system-shutdown-symbolic", "终端开机可用", "登录桌面前可连接");
-    ui->linger_btn = pack(line, style(button("设置", "quiet"), "minor"), FALSE);
+    startup_settings(ui, access);
 }
 
 static void settings(Desktop *ui) {
@@ -278,28 +340,25 @@ void desktop_path(Desktop *ui, SessionPath path, gboolean waiting) {
     gtk_widget_set_visible(ui->path, waiting || path != PATH_IDLE);
 }
 
-void desktop_badge(Desktop *ui, const char *text, gboolean active) {
-    gtk_label_set_text(GTK_LABEL(ui->badge), text);
-    GtkStyleContext *ctx = gtk_widget_get_style_context(ui->badge);
+void desktop_service_status(GtkWidget *badge, const char *text, gboolean active) {
+    gtk_label_set_text(GTK_LABEL(badge), text);
+    GtkStyleContext *ctx = gtk_widget_get_style_context(badge);
     if (active) gtk_style_context_add_class(ctx, "running");
     else gtk_style_context_remove_class(ctx, "running");
-    GtkStyleContext *btn = gtk_widget_get_style_context(ui->service_btn);
-    gtk_style_context_remove_class(btn, active ? "aux" : "stop");
-    gtk_style_context_add_class(btn, active ? "stop" : "aux");
 }
 
 Desktop desktop_new(void) {
     Desktop ui = {0};
     ui.window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_window_set_title(GTK_WINDOW(ui.window), "AfarDesk");
-    gtk_window_set_default_size(GTK_WINDOW(ui.window), 890, 604);
+    gtk_window_set_default_size(GTK_WINDOW(ui.window), 896, 470);
     theme(ui.window);
     titlebar(&ui);
     GtkWidget *root = column(14);
-    inset(root, 24, 21);
+    inset(root, 26, 23);
     gtk_widget_set_margin_bottom(root, 15);
     gtk_container_add(GTK_CONTAINER(ui.window), root);
-    ui.home = pack(root, row(20), TRUE);
+    ui.home = pack(root, row(24), TRUE);
     devices(&ui);
     local_computer(&ui);
     settings(&ui);

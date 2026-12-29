@@ -57,23 +57,6 @@ static inline GtkWidget *symbol_button(const char *symbol, const char *title, co
     return b;
 }
 
-static inline GtkWidget *service_line(GtkWidget *box, const char *symbol, const char *title,
-                                      const char *scope, GtkWidget **badge) {
-    GtkWidget *line = pack(box, row(10), FALSE);
-    gtk_widget_set_size_request(line, -1, 64);
-    pack(line, style(icon(symbol, 17), "glyph"), FALSE);
-    GtkWidget *labels = pack(line, column(2), TRUE);
-    gtk_widget_set_valign(labels, GTK_ALIGN_CENTER);
-    GtkWidget *heading = pack(labels, row(9), FALSE);
-    pack(heading, label(title, "row-title"), FALSE);
-    *badge = pack(heading, label("检测中", "badge"), FALSE);
-    gtk_widget_set_valign(*badge, GTK_ALIGN_CENTER);
-    pack(labels, label(scope, "desc"), FALSE);
-    GtkWidget *action = style(button("开启服务", "aux"), "minor");
-    gtk_box_pack_end(GTK_BOX(line), action, FALSE, FALSE, 0);
-    return action;
-}
-
 static inline GtkWidget *setting(GtkWidget *box, const char *image, const char *title, const char *detail) {
     GtkWidget *line = pack(box, row(12), TRUE);
     gtk_widget_set_size_request(line, -1, detail ? 61 : 50);
@@ -92,6 +75,13 @@ static inline GtkWidget *setting_switch(GtkWidget *line, const char *name) {
     return toggle;
 }
 
-static inline void divider(GtkWidget *box) {
-    pack(box, gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE);
+static inline GtkWidget *service_line(GtkWidget *box, const char *symbol, const char *title, GtkWidget **badge) {
+    GtkWidget *line = setting(box, symbol, title, NULL);
+    gtk_widget_set_size_request(line, -1, 60);
+    *badge = pack(line, label("检测中", "service-state"), FALSE);
+    return setting_switch(line, title);
+}
+
+static inline GtkWidget *divider(GtkWidget *box) {
+    return pack(box, gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE);
 }

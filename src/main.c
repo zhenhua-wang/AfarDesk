@@ -135,25 +135,26 @@ static void render(void) {
         ssh_mode ? "选择手机连接方式后可开启后台服务。" :
         !can_restore ? "启用远程桌面后，可单独授权手机访问。" :
         "开启后，手机可直接连接，无须手动共享。";
-    desktop_badge(&ui, badge, service.running);
+    desktop_service_status(ui.badge, badge, service.running);
     gtk_label_set_text(GTK_LABEL(ui.service_note), note);
-    gtk_button_set_label(GTK_BUTTON(ui.service_btn), busy ? "处理中…" : service.running ? "停止服务" : "开启服务");
+    set_checked(ui.service_btn, action == SERVICE_START || handoff || (action != SERVICE_STOP && service.running));
     gtk_widget_set_sensitive(ui.service_btn, available && !busy && !stopping);
     gtk_widget_set_sensitive(ui.refresh, !busy);
     set_checked(ui.login, action == SERVICE_ENABLE || (action != SERVICE_DISABLE && service.enabled));
     gtk_widget_set_sensitive(ui.login, available && !busy);
     gtk_widget_set_tooltip_text(ui.login, "每次登录图形桌面时启动远程桌面服务");
 
+    gtk_orientable_set_orientation(GTK_ORIENTABLE(ui.phone_line),
+                                   qr ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL);
     gtk_widget_set_visible(ui.invitation, qr);
     pc_phone_status(paired, qr || offering || host || route() != AUTOMATIC);
     render_phone(path);
     gtk_widget_set_sensitive(ui.forget, !busy && !host && !running);
-    gtk_widget_set_visible(ui.guide, running && !host && !in_call);
     gtk_widget_set_visible(ui.share, !running || host || in_call);
     gtk_widget_set_sensitive(ui.share, !stopping && (!busy || authorizing) && (checked_service || host) &&
                              (!blocked || host || in_call));
     gtk_button_set_label(GTK_BUTTON(ui.share), stopping || action == SERVICE_DISCONNECT ? "正在结束…" :
-        in_call ? "结束本次共享" :
+        in_call ? "断开连接" :
         authorizing ? "取消授权" : offering ? "取消配对" : host ? "停止共享" :
         !paired && !ssh_mode ? "显示二维码" : ssh_mode ? "开始 SSH 共享" :
         service.running ? (can_restore ? "重试手机连接" : "授权手机访问") : "临时共享屏幕");
@@ -252,7 +253,7 @@ static void forget_phone(void) {
         set_checked(ui.remember, FALSE);
         set_checked(ui.allow, FALSE);
         set_checked(ui.direct, TRUE);
-        message("已解除配对。点击「显示二维码」添加新手机。");
+        message("已解除配对。可从「添加设备」重新连接手机。");
     } else message("无法解除配对，请先停止其他窗口的共享。");
     read_pairing(FALSE);
     render();
@@ -281,6 +282,7 @@ static void renew_keyboard(void) {
 }
 
 static void toggle_service(void) {
+    if (syncing || action != SERVICE_CHECK || checked(ui.service_btn) == service.running) return;
     if (service.running) {
         request_service(SERVICE_STOP);
         return;
@@ -320,7 +322,7 @@ static void service_changed(ServiceInfo next, gboolean failed) {
         else if (service.running && service.path == PATH_UNKNOWN)
             message("当前路径尚未确认。如刚升级，请结束本次共享后重启后台服务。");
         else if (service.running && service.path != PATH_IDLE) message("结束本次共享后，手机仍可重新连接。停止服务会阻止新的连接。");
-        else if (service.running) message("远程桌面已开启，关闭窗口后已授权的设备仍可连接。");
+        else if (service.running) message("关闭窗口后，远程桌面仍在后台运行。");
         else if (paired) message("开启「远程桌面」后，已授权的手机和电脑可以连接本机。");
         else if (pc_has_computers()) message("电脑之间仅使用 P2P 直连。");
         else message("默认仅查看。可在「共享设置」开启远程控制。");
@@ -490,10 +492,13 @@ static void toggle_host(void) {
 }
 
 static void add_phone(void) {
+    if (paired || route() != AUTOMATIC) {
+        gtk_button_clicked(GTK_BUTTON(ui.settings_btn));
+        return;
+    }
     GtkAdjustment *scroll = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(ui.device_scroll));
     gtk_adjustment_set_value(scroll, gtk_adjustment_get_lower(scroll));
-    if (paired || route() != AUTOMATIC) gtk_button_clicked(GTK_BUTTON(ui.settings_btn));
-    else if (!host) start_host(SHARE);
+    if (!host) start_host(SHARE);
 }
 
 static void credentials(VncDisplay *vnc, GValueArray *list, gpointer unused G_GNUC_UNUSED) {
@@ -653,7 +658,7 @@ int main(int argc, char **argv) {
     g_signal_connect(ui.window, "delete-event", G_CALLBACK(quit_app), NULL);
     g_signal_connect(ui.window, "focus-in-event", G_CALLBACK(focused), NULL);
     g_signal_connect(ui.refresh, "clicked", G_CALLBACK(service_refresh), NULL);
-    g_signal_connect(ui.service_btn, "clicked", G_CALLBACK(toggle_service), NULL);
+    g_signal_connect(ui.service_btn, "notify::active", G_CALLBACK(toggle_service), NULL);
     g_signal_connect(ui.login, "notify::active", G_CALLBACK(change_login), NULL);
     g_signal_connect(ui.remember, "notify::active", G_CALLBACK(change_remember), NULL);
     g_signal_connect(ui.transport, "changed", G_CALLBACK(change_route), NULL);

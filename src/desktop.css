@@ -1,92 +1,90 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 @define-color paper #ffffff;
-@define-color canvas #f3f6fb;
-@define-color ink #17253b;
-@define-color muted #65748c;
-@define-color edge #dfe5ee;
-@define-color accent #305fd8;
-@define-color pale #eaf0ff;
-@define-color positive #067353;
-@define-color mint #e0f7ef;
+@define-color canvas #f6f8fb;
+@define-color ink #182436;
+@define-color muted #637086;
+@define-color edge #e2e7ef;
+@define-color accent #315cce;
+@define-color pale #edf2ff;
+@define-color positive #11745e;
+@define-color mint #e3f6f0;
 @define-color alert #b33747;
-@define-color hover #edf2fb;
+@define-color hover #eff3fa;
 window.afardesk, .desk-popover { font-family: "Inter", "Adwaita Sans", "Noto Sans CJK SC", sans-serif; color: @ink; font-size: 14px; }
 window.afardesk { background: @canvas; }
 .afardesk headerbar {
-  background: @paper; color: @ink; min-height: 56px; padding: 3px 12px 3px 22px;
+  background: @paper; color: @ink; min-height: 52px; padding: 3px 12px 3px 23px;
   border: none; border-bottom: 1px solid @edge; box-shadow: none; text-shadow: none;
 }
-.afardesk .brand { font-size: 20px; font-weight: 700; letter-spacing: -0.6px; }
+.afardesk .brand { font-size: 19px; font-weight: 700; letter-spacing: -0.5px; }
 .afardesk .panel, .desk-popover.background {
   background: @paper; color: @ink; border: 1px solid @edge;
-  border-radius: 18px; box-shadow: 0 2px 5px alpha(#253d71, 0.045);
+  border-radius: 16px; box-shadow: 0 2px 4px alpha(#253d71, 0.035);
 }
 .afardesk .landscape {
-  border-radius: 17px 17px 0 0;
+  border-radius: 15px 15px 0 0;
   background-color: #325b9f;
   background-image: linear-gradient(to bottom, transparent 12%, rgba(6,18,45,0.26) 47%, rgba(4,17,48,0.88) 100%), url("resource:///org/afardesk/horizon.webp");
   background-position: center 38%; background-size: cover; background-repeat: no-repeat;
   color: white;
 }
 .afardesk .section-title { font-weight: 700; font-size: 24px; letter-spacing: -0.45px; }
-.afardesk .device-title { font-size: 16px; font-weight: 600; }
-.afardesk .hostname { font-weight: 700; font-size: 25px; text-shadow: 0 1px 2px alpha(#001743,0.2); }
+.afardesk .device-title, .desk-popover .device-title { font-size: 15px; font-weight: 600; }
+.afardesk .hostname { font-weight: 700; font-size: 23px; text-shadow: 0 1px 2px alpha(#001743,0.2); }
 .afardesk .system { font-size: 13px; color: #e4eeff; font-weight: 500; }
-.afardesk .heading, .desk-popover .heading { font-size: 17px; font-weight: 700; }
-.afardesk .row-title { font-size: 14px; font-weight: 500; }
+.afardesk .heading, .desk-popover .heading { font-size: 16px; font-weight: 600; }
+.afardesk .row-title, .desk-popover .row-title { font-size: 14px; font-weight: 500; }
 .afardesk .secondary, .desk-popover .secondary { color: @muted; font-size: 13px; }
-.afardesk .desc { color: @muted; font-size: 12px; }
+.afardesk .desc, .desk-popover .desc { color: @muted; font-size: 12px; }
 .afardesk .foot { font-size: 13px; color: @muted; }
-.afardesk .glyph { color: @muted; }
+.afardesk .glyph, .desk-popover .glyph { color: @muted; }
 .afardesk .phone-icon, .afardesk .computer-icon, .afardesk .guest-icon {
-  background: @pale; color: @accent; border-radius: 12px; min-width: 40px; min-height: 40px;
+  background: @pale; color: @accent; border-radius: 12px; min-width: 42px; min-height: 42px;
 }
-.afardesk .direction {
-  font-size: 12px; font-weight: 600; background: @pale; color: @accent;
-  border-radius: 7px; padding: 2px 8px;
+.afardesk .phone-icon, .afardesk .guest-icon { background: @mint; color: @positive; }
+.afardesk .direction { font-size: 13px; font-weight: 600; color: @muted; }
+.afardesk .arrow { font-size: 16px; font-weight: 700; }
+.afardesk .arrow.incoming { color: @positive; }
+.afardesk .arrow.outgoing { color: @accent; }
+.afardesk .permission, .desk-popover .permission { color: @muted; font-size: 13px; }
+.afardesk .permission.allowed, .desk-popover .permission.allowed { color: @positive; font-weight: 600; }
+.afardesk .device-count {
+  color: @muted; background: @hover; font-weight: 600; font-size: 13px;
+  padding: 4px 9px; border-radius: 20px;
 }
-.afardesk .phone-icon, .afardesk .guest-icon, .afardesk .direction.incoming {
-  background: @mint; color: @positive;
-}
-.afardesk .permission {
-  background: @canvas; color: @muted; border-radius: 7px;
-  font-size: 12px; padding: 6px 3px; font-weight: 500;
-}
-.afardesk .permission.allowed { color: @ink; background: alpha(@accent, 0.10); font-weight: 600; }
-.afardesk .badge {
-  font-size: 12px; font-weight: 600; color: @muted; background: @canvas;
-  border-radius: 24px; padding: 4px 10px;
-}
-.afardesk .badge.running { background: @mint; color: @positive; }
-.afardesk .badge.device-count { background: @pale; color: @accent; padding: 4px 9px; }
+.afardesk .service-state { font-size: 12px; color: @muted; }
+.afardesk .service-state.running { color: @positive; }
 .afardesk .path {
   font-size: 12px; font-weight: 600; color: @muted; background: @canvas;
   border-radius: 20px; padding: 5px 10px;
 }
 .afardesk .path.direct { color: @positive; background: @mint; }
 .afardesk .path.relay { color: @accent; background: @pale; }
-.afardesk separator { background: @edge; min-height: 1px; }
+.afardesk separator, .desk-popover separator { background: @edge; min-height: 1px; }
 .afardesk button:not(.titlebutton), .desk-popover button {
   background: @paper; border: 1px solid @edge; border-radius: 10px; box-shadow: none;
   min-height: 36px; padding: 1px 13px; font-size: 14px; font-weight: 600; color: @ink;
   text-shadow: none; -gtk-icon-shadow: none;
 }
 .afardesk button:not(.titlebutton):hover, .desk-popover button:hover { background: @hover; }
-.afardesk button.minor { min-height: 31px; font-size: 13px; padding: 1px 11px; }
+.afardesk button.minor, .desk-popover button.minor { min-height: 30px; font-size: 13px; padding: 1px 11px; font-weight: 500; }
 .afardesk button.quiet { background: transparent; border-color: transparent; color: @muted; }
+.afardesk button.outline:hover { border-color: alpha(@accent, .38); color: @accent; }
+.afardesk button.quiet:checked { background: @hover; color: @ink; }
+.afardesk button.startup { min-height: 46px; padding: 0; margin-top: 5px; }
 .afardesk button.icon { min-height: 31px; min-width: 31px; padding: 1px; }
 .afardesk button.blue, .desk-popover button.blue { background: #305fd8; border-color: #305fd8; color: white; }
 .afardesk button.blue:hover, .desk-popover button.blue:hover { background: #254fbf; }
 .afardesk button.blue:active, .desk-popover button.blue:active { background: #1c429f; }
-.afardesk button.stop { color: @alert; }
-.afardesk button.stop:hover { background: alpha(@alert, 0.08); border-color: alpha(@alert,0.22); }
+.afardesk button.stop, .desk-popover button.stop { color: @alert; }
+.afardesk button.stop:hover, .desk-popover button.stop:hover { background: alpha(@alert, 0.08); border-color: alpha(@alert,0.22); }
 .afardesk button.aux { background: @pale; color: @accent; border-color: transparent; }
 .afardesk button.aux:hover { background: alpha(@accent, 0.17); }
 .afardesk button:not(.titlebutton):disabled, .desk-popover button:disabled { color: @muted; background: @canvas; opacity: .66; }
-.afardesk switch { min-width: 40px; min-height: 23px; padding: 2px; background: mix(@edge,@muted,0.25); border: none; border-radius: 30px; color: transparent; box-shadow: none; }
-.afardesk switch:checked { background: #305fd8; }
-.afardesk switch slider { min-width: 19px; min-height: 19px; border: none; background: white; border-radius: 50%; box-shadow: 0 1px 3px alpha(#14233a,0.16); }
-.afardesk switch:disabled { opacity: 0.62; }
+.afardesk switch, .desk-popover switch { min-width: 38px; min-height: 20px; padding: 2px; background: mix(@edge,@muted,0.25); border: none; border-radius: 30px; color: transparent; box-shadow: none; }
+.afardesk switch:checked, .desk-popover switch:checked { background: #305fd8; }
+.afardesk switch slider, .desk-popover switch slider { min-width: 19px; min-height: 19px; border: none; background: white; border-radius: 50%; box-shadow: 0 1px 3px alpha(#14233a,0.16); }
+.afardesk switch:disabled, .desk-popover switch:disabled { opacity: 0.62; }
 .afardesk combobox button.combo { border: none; font-size: 13px; background: transparent; color: @accent; padding: 0 6px; min-height: 32px; }
 .afardesk combobox arrow { color: @muted; }
 .afardesk entry, .desk-popover entry {
@@ -95,17 +93,10 @@ window.afardesk { background: @canvas; }
 }
 .afardesk entry:focus, .desk-popover entry:focus { border-color: @accent; }
 .afardesk .qr { background-color: white; border: 1px solid @edge; border-radius: 12px; padding: 2px; }
-.afardesk button.empty-device {
-  background: alpha(@paper, .36); border: 1px dashed mix(@muted,@canvas,0.69);
-  border-radius: 18px; padding: 30px 10px;
-}
-.afardesk button.empty-device:hover { background: @pale; border-color: @accent; }
-.afardesk .empty-device .secondary { font-weight: 400; }
 .desk-popover button.choice { background: transparent; border-color: transparent; }
 .desk-popover button.choice:hover { background: @pale; color: @accent; }
 .afardesk button.icon:disabled { background: transparent; border-color: transparent; opacity: .44; }
 .afardesk button.blue:disabled { border-color: transparent; }
-.afardesk .empty-device .computer-icon { background: transparent; }
 .afardesk .check-code { background: @pale; color: @accent; font-size: 30px;
   font-weight: bold; letter-spacing: 7px; border-radius: 12px; padding: 16px; }
 .afardesk scrolledwindow viewport { background: transparent; }

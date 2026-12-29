@@ -16,8 +16,7 @@ typedef struct {
 } Probe;
 
 typedef struct {
-    GtkWidget *window, *note, *remotes, *guests, *badge, *start, *invite, *linger;
-    GtkWidget *counter, *empty, *phone_card;
+    Desktop *desk;
     PcView view;
     Probe desktop, terminal;
     gboolean managed, enabled, busy, lingering, phone, pairing;
@@ -31,7 +30,7 @@ static void reload_devices(void);
 static gboolean refresh_service(gpointer unused);
 
 static void pc_note(const char *text) {
-    gtk_label_set_text(GTK_LABEL(ui.note), text);
+    gtk_label_set_text(GTK_LABEL(ui.desk->status), text);
 }
 
 gboolean pc_has_computers(void) {
@@ -39,21 +38,27 @@ gboolean pc_has_computers(void) {
 }
 
 void pc_phone_status(gboolean paired, gboolean pairing) {
+    Desktop *desk = ui.desk;
+    gboolean pin = pairing && !paired;
+    if (pin != (ui.pairing && !ui.phone))
+        gtk_box_reorder_child(GTK_BOX(desk->devices), desk->incoming, pin ? 0 : 1);
     ui.phone = paired;
     ui.pairing = pairing;
+    gboolean show_phone = paired || pairing || !pc_has_computers();
     guint total = ui.remote_count + ui.guest_count + (paired ? 1 : 0);
     char text[12];
     g_snprintf(text, sizeof text, "%u", total);
-    gtk_label_set_text(GTK_LABEL(ui.counter), text);
-    gtk_widget_set_visible(ui.counter, total != 0);
-    gtk_widget_set_visible(ui.phone_card, paired || pairing || !pc_has_computers());
-    gtk_widget_set_visible(ui.empty, !pc_has_computers() && !pairing);
-    gtk_widget_set_visible(ui.remotes, ui.remote_count > 0);
-    gtk_widget_set_visible(ui.guests, ui.guest_count > 0);
+    gtk_label_set_text(GTK_LABEL(desk->count), text);
+    gtk_widget_set_visible(desk->count, total != 0);
+    gtk_widget_set_visible(desk->outgoing, ui.remote_count > 0);
+    gtk_widget_set_visible(desk->incoming, show_phone || ui.guest_count > 0);
+    gtk_widget_set_visible(desk->phone_card, show_phone);
+    gtk_widget_set_visible(desk->phone_divider, show_phone && ui.guest_count > 0);
+    gtk_widget_set_visible(desk->guests, ui.guest_count > 0);
 }
 
 static gboolean confirm(const char *title, const char *body, const char *action) {
-    GtkWidget *d = gtk_message_dialog_new(GTK_WINDOW(ui.window), GTK_DIALOG_MODAL,
+    GtkWidget *d = gtk_message_dialog_new(GTK_WINDOW(ui.desk->window), GTK_DIALOG_MODAL,
         GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE, "%s", title);
     gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(d), "%s", body);
     gtk_dialog_add_buttons(GTK_DIALOG(d), "取消", GTK_RESPONSE_CANCEL, action, GTK_RESPONSE_OK, NULL);
@@ -63,7 +68,7 @@ static gboolean confirm(const char *title, const char *body, const char *action)
 }
 
 static GtkWidget *dialog(const char *title, const char *action, GtkWidget **content) {
-    GtkWidget *d = gtk_dialog_new_with_buttons(title, GTK_WINDOW(ui.window),
+    GtkWidget *d = gtk_dialog_new_with_buttons(title, GTK_WINDOW(ui.desk->window),
         GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT, "取消", GTK_RESPONSE_CANCEL,
         action, GTK_RESPONSE_OK, NULL);
     style(d, "afardesk");
@@ -192,7 +197,7 @@ static void pairing(Pairing *p) {
     gtk_label_set_xalign(GTK_LABEL(p->check), 0.5);
     divider(section);
     pack(section, label(p->hosting ? "对方访问本机 · 待授予的权限" : "本机访问对方 · 等待对方授权", "row-title"), FALSE);
-    desktop_access_row(section, p->access, ACCESS_PROPOSED);
+    desktop_permissions(section, p->access, ACCESS_PROPOSED);
     if (p->hosting && (p->access & PC_TERMINAL))
         description(section, "终端访问允许对方以你的账号执行命令和读写文件。");
     gtk_widget_show_all(p->window);
@@ -361,13 +366,6 @@ static void terminal_device(Device *device) {
         "无法启动系统终端。请检查 OpenSSH 客户端和终端程序。");
 }
 
-static GtkWidget *action_button(GtkWidget *line, const char *title, const char *image,
-                                const char *css, GCallback action, Device *device) {
-    GtkWidget *b = pack(line, symbol_button(image, title, css), FALSE);
-    g_signal_connect_swapped(b, "clicked", action, device);
-    return b;
-}
-
 static void device_row(GtkWidget *list, PcList direction, const char *id, GKeyFile *file) {
     Device *d = g_new0(Device, 1);
     d->id = g_strdup(id);
@@ -377,48 +375,50 @@ static void device_row(GtkWidget *list, PcList direction, const char *id, GKeyFi
     gboolean guest = direction == PC_GUEST;
     gboolean desktop = guest && !strcmp(ui.desktop.id, id);
     gboolean shell = guest && !strcmp(ui.terminal.id, id);
-    GtkWidget *panel = pack(list, style(column(0), "panel"), FALSE);
-    GtkWidget *card = pack(panel, column(11), FALSE);
-    inset(card, 16, 14);
-    g_object_set_data_full(G_OBJECT(card), "computer", d, device_free);
-    GtkWidget *line = pack(card, row(10), FALSE);
+    GtkWidget *line = pack(list, row(10), FALSE);
+    inset(line, 16, 16);
+    g_object_set_data_full(G_OBJECT(line), "computer", d, device_free);
     pack(line, style(icon("computer-symbolic", 21), guest ? "guest-icon" : "computer-icon"), FALSE);
-    GtkWidget *desc = pack(line, column(2), TRUE);
-    GtkWidget *title = pack(desc, row(8), FALSE);
-    GtkWidget *name = pack(title, label(d->name, "device-title"), FALSE);
+    GtkWidget *desc = pack(line, column(4), TRUE);
+    gtk_widget_set_valign(desc, GTK_ALIGN_CENTER);
+    GtkWidget *name = pack(desc, label(d->name, "device-title"), FALSE);
     gtk_label_set_ellipsize(GTK_LABEL(name), PANGO_ELLIPSIZE_END);
-    gtk_widget_set_tooltip_text(name, d->name);
-    GtkWidget *badge = pack(title, label(guest ? "对方访问本机" : "本机访问对方", "direction"), FALSE);
-    if (guest) style(badge, "incoming");
-    gtk_widget_set_tooltip_text(badge, guest ? "本机授予对方的权限。停止服务后仍保留。" :
+    g_autofree char *record = g_strdup_printf("配对编号  %.12s", id);
+    g_autofree char *tip = g_strdup_printf("%s\n%s", d->name, record);
+    gtk_widget_set_tooltip_text(name, tip);
+    GtkWidget *summary = pack(desc, label(desktop_access_summary(d->access), "secondary"), FALSE);
+    gtk_widget_set_tooltip_text(summary, guest ? "本机授予对方的权限。停止服务后仍保留。" :
         "上次配对时对方授予本机的权限。连接时以对方当前授权为准。");
-    g_autofree char *record = g_strdup_printf("配对记录  %.12s", d->id);
-    pack(desc, label(record, "desc"), FALSE);
-    GtkWidget *remove = pack(line, style(button(guest ? "撤销授权" : "移除记录", "quiet"), "minor"), FALSE);
-    g_signal_connect_swapped(remove, "clicked", G_CALLBACK(forget), d);
-    gtk_widget_set_tooltip_text(remove, guest ? "断开并撤销对方访问本机的权限" : "只删除本机访问对方的凭据");
 
-    desktop_access_row(card, d->access, ACCESS_SAVED);
     if (!guest) {
-        GtkWidget *buttons = pack(card, row(9), FALSE);
         if (d->access & PC_VIEW) {
-            GtkWidget *screen = action_button(buttons, d->access & PC_CONTROL ? "控制桌面" : "查看桌面",
-                "video-display-symbolic", "blue", G_CALLBACK(view_device), d);
+            GtkWidget *screen = button(d->access & PC_CONTROL ? "控制桌面" : "查看桌面", "aux");
+            pack(line, style(screen, "minor"), FALSE);
+            g_signal_connect_swapped(screen, "clicked", G_CALLBACK(view_device), d);
             gtk_widget_set_tooltip_text(screen, "F11 切换全屏");
         }
         if (d->access & PC_TERMINAL) {
-            GtkWidget *terminal = action_button(buttons, "打开终端", "utilities-terminal-symbolic",
-                d->access & PC_VIEW ? "aux" : "blue", G_CALLBACK(terminal_device), d);
+            GtkWidget *terminal = pack(line, style(button("打开终端", "outline"), "minor"), FALSE);
+            g_signal_connect_swapped(terminal, "clicked", G_CALLBACK(terminal_device), d);
             gtk_widget_set_tooltip_text(terminal, "使用本机系统终端连接对方");
         }
     } else if (desktop || shell) {
-        GtkWidget *live = pack(card, row(6), FALSE);
-        pack(live, style(label(desktop && shell ? "直连 · 桌面和终端" :
-                               desktop ? "直连 · 桌面" : "直连 · 终端", "badge"), "running"), FALSE);
-        GtkWidget *stop = button(desktop && shell ? "断开桌面和终端" : "断开连接", "stop");
-        gtk_box_pack_end(GTK_BOX(live), style(stop, "minor"), FALSE, FALSE, 0);
+        GtkWidget *live = pack(line, label(desktop && shell ? "直连 · 桌面和终端" :
+                                           desktop ? "直连 · 桌面" : "直连 · 终端", "path"), FALSE);
+        gtk_widget_set_valign(style(live, "direct"), GTK_ALIGN_CENTER);
+        GtkWidget *stop = pack(line, style(button("断开连接", "outline"), "minor"), FALSE);
+        gtk_widget_set_tooltip_text(stop, "断开对方当前的桌面和终端会话，保留配对");
         g_signal_connect_swapped(stop, "clicked", G_CALLBACK(end_device), d);
     }
+
+    GtkWidget *menu = desktop_details(line, d->name, guest ? "对方访问本机" : "本机访问对方");
+    pack(menu, label(record, "desc"), FALSE);
+    desktop_permissions(menu, d->access, ACCESS_SAVED);
+    divider(menu);
+    GtkWidget *remove = desktop_menu_action(menu, guest ? "撤销授权" : "移除记录", "stop");
+    g_signal_connect_swapped(remove, "clicked", G_CALLBACK(forget), d);
+    gtk_widget_set_tooltip_text(remove, guest ? "断开并撤销对方访问本机的权限" : "只删除本机访问对方的凭据");
+    gtk_widget_show_all(menu);
 }
 
 static guint load_list(GtkWidget *list, PcList direction) {
@@ -433,6 +433,7 @@ static guint load_list(GtkWidget *list, PcList direction) {
         g_autofree char *id = g_strndup(item, PC_ID);
         g_autoptr(GKeyFile) file = pc_load(direction, id);
         if (!file) continue;
+        if (n) divider(list);
         device_row(list, direction, id, file);
         n++;
     }
@@ -441,32 +442,27 @@ static guint load_list(GtkWidget *list, PcList direction) {
 }
 
 static void reload_devices(void) {
-    ui.remote_count = load_list(ui.remotes, PC_REMOTE);
-    ui.guest_count = load_list(ui.guests, PC_GUEST);
+    ui.remote_count = load_list(ui.desk->remotes, PC_REMOTE);
+    ui.guest_count = load_list(ui.desk->guests, PC_GUEST);
     pc_phone_status(ui.phone, ui.pairing);
 }
 
 static void update_status(void) {
     gboolean stop = ui.terminal.ready || ui.managed;
-    gtk_label_set_text(GTK_LABEL(ui.badge), ui.busy ? "处理中" : ui.terminal.ready ? "运行中" :
-                       ui.managed ? "未就绪" : "未开启");
-    gtk_widget_set_tooltip_text(ui.badge, ui.managed && !ui.terminal.ready ?
+    Desktop *desk = ui.desk;
+    const char *state = ui.busy ? "处理中" : ui.terminal.ready ? "运行中" : ui.managed ? "未就绪" : "未启动";
+    desktop_service_status(desk->terminal_badge, state, ui.terminal.ready);
+    gtk_widget_set_tooltip_text(desk->terminal_badge, ui.managed && !ui.terminal.ready ?
         "服务已启用，正在等待网络或服务启动。可停止后重新开启。" : NULL);
-    GtkStyleContext *badge = gtk_widget_get_style_context(ui.badge);
-    if (ui.terminal.ready) gtk_style_context_add_class(badge, "running");
-    else gtk_style_context_remove_class(badge, "running");
-    gtk_button_set_label(GTK_BUTTON(ui.start), stop ? "停止服务" : "开启服务");
-    GtkStyleContext *button = gtk_widget_get_style_context(ui.start);
-    gtk_style_context_remove_class(button, stop ? "aux" : "stop");
-    gtk_style_context_add_class(button, stop ? "stop" : "aux");
-    gtk_widget_set_sensitive(ui.start, !ui.busy);
-    gtk_widget_set_sensitive(ui.invite, (ui.desktop.ready || ui.terminal.ready) && !ui.busy);
-    gtk_widget_set_tooltip_text(ui.invite, ui.desktop.ready || ui.terminal.ready ?
+    if (!ui.busy) gtk_switch_set_active(GTK_SWITCH(desk->terminal_btn), stop);
+    gtk_widget_set_sensitive(desk->terminal_btn, !ui.busy);
+    gtk_widget_set_sensitive(desk->invite_pc, (ui.desktop.ready || ui.terminal.ready) && !ui.busy);
+    gtk_widget_set_tooltip_text(desk->invite_pc, ui.desktop.ready || ui.terminal.ready ?
         "选择桌面或终端访问权限" : "请先开启远程桌面或远程终端服务");
-    gtk_widget_set_sensitive(ui.linger, !ui.busy && (ui.enabled || ui.lingering));
-    gtk_button_set_label(GTK_BUTTON(ui.linger), !ui.lingering ? "设置" :
+    gtk_widget_set_sensitive(desk->linger_btn, !ui.busy && (ui.enabled || ui.lingering));
+    gtk_button_set_label(GTK_BUTTON(desk->linger_btn), !ui.lingering ? "设置" :
                          ui.enabled ? "已开启" : "仅账号驻留");
-    gtk_widget_set_tooltip_text(ui.linger, ui.enabled ? "设置整个账号的开机驻留" :
+    gtk_widget_set_tooltip_text(desk->linger_btn, ui.enabled ? "设置整个账号的开机驻留" :
         ui.lingering ? "账号已驻留。开启远程终端后才能在登录前连接。" : "请先开启远程终端");
 }
 
@@ -476,7 +472,7 @@ static void set_probe(Probe *probe, const char *id) {
     const char *next = id ?: "-";
     if (strcmp(probe->id, next)) {
         g_strlcpy(probe->id, next, sizeof probe->id);
-        ui.guest_count = load_list(ui.guests, PC_GUEST);
+        ui.guest_count = load_list(ui.desk->guests, PC_GUEST);
         pc_phone_status(ui.phone, ui.pairing);
     }
     update_status();
@@ -569,7 +565,10 @@ static void operate(Operation op) {
     } else p = g_subprocess_new(flags, NULL, "loginctl",
         op == ENABLE_LINGER ? "enable-linger" : "disable-linger", g_get_user_name(), NULL);
     if (!p) {
-        if (op != CHECK_LINGER && op != CHECK_TERMINAL) pc_note("未找到 systemd 用户服务管理程序。");
+        if (op != CHECK_LINGER && op != CHECK_TERMINAL) {
+            pc_note("未找到 systemd 用户服务管理程序。");
+            update_status();
+        }
         return;
     }
     if (op != CHECK_LINGER && op != CHECK_TERMINAL) {
@@ -580,12 +579,15 @@ static void operate(Operation op) {
 }
 
 static void toggle_service(void) {
-    if (ui.busy) return;
     gboolean stop = ui.terminal.ready || ui.managed;
+    if (ui.busy || gtk_switch_get_active(GTK_SWITCH(ui.desk->terminal_btn)) == stop) return;
     if (!confirm(stop ? "停止远程终端？" : "开启远程终端？",
         stop ? "结束远程终端并关闭终端服务自启。桌面连接和设备配对均保留。" :
                "允许具有终端权限的电脑以你的账号执行命令。服务会在登录时自动启动，无需开启远程桌面。",
-        stop ? "停止服务" : "开启服务")) return;
+        stop ? "停止服务" : "开启服务")) {
+        update_status();
+        return;
+    }
     operate(stop ? DISABLE_TERMINAL : ENABLE_TERMINAL);
 }
 
@@ -613,34 +615,13 @@ static void unmapped(void) {
 }
 
 void pc_ui_init(Desktop *desktop, PcView open_view) {
-    ui = (Computers){.window = desktop->window, .note = desktop->status,
-                     .start = desktop->terminal_btn, .badge = desktop->terminal_badge, .linger = desktop->linger_btn,
-                     .counter = desktop->count, .phone_card = desktop->phone_card, .view = open_view,
-                     .invite = desktop->invite_pc};
+    ui = (Computers){.desk = desktop, .view = open_view};
     g_signal_connect(desktop->add_pc, "clicked", G_CALLBACK(add_computer), NULL);
-    ui.remotes = pack(desktop->devices, column(13), FALSE);
-    ui.guests = pack(desktop->devices, column(13), FALSE);
-    ui.empty = pack(desktop->devices, style(gtk_button_new(), "empty-device"), TRUE);
-    g_signal_connect(ui.empty, "clicked", G_CALLBACK(add_computer), NULL);
-    GtkWidget *empty = column(10);
-    gtk_widget_set_valign(empty, GTK_ALIGN_CENTER);
-    gtk_container_add(GTK_CONTAINER(ui.empty), empty);
-    GtkWidget *image = pack(empty, style(icon("computer-symbolic", 28), "computer-icon"), FALSE);
-    gtk_widget_set_halign(image, GTK_ALIGN_CENTER);
-    GtkWidget *title = pack(empty, label("添加另一台电脑", "heading"), FALSE);
-    gtk_label_set_xalign(GTK_LABEL(title), .5);
-    GtkWidget *tip = description(empty, "使用对方的邀请码，连接远程桌面或终端。");
-    gtk_label_set_xalign(GTK_LABEL(tip), .5);
-    gtk_label_set_justify(GTK_LABEL(tip), GTK_JUSTIFY_CENTER);
-
-    g_signal_connect(ui.start, "clicked", G_CALLBACK(toggle_service), NULL);
-    g_signal_connect(ui.linger, "clicked", G_CALLBACK(toggle_linger), NULL);
-
-    g_signal_connect_swapped(ui.invite, "clicked", G_CALLBACK(invite), NULL);
+    g_signal_connect(desktop->terminal_btn, "notify::active", G_CALLBACK(toggle_service), NULL);
+    g_signal_connect(desktop->linger_btn, "clicked", G_CALLBACK(toggle_linger), NULL);
+    g_signal_connect_swapped(desktop->invite_pc, "clicked", G_CALLBACK(invite), NULL);
     g_signal_connect(desktop->home, "map", G_CALLBACK(mapped), NULL);
     g_signal_connect(desktop->home, "unmap", G_CALLBACK(unmapped), NULL);
-    gtk_widget_show_all(ui.empty);
-    gtk_widget_show_all(desktop->sidebar);
     reload_devices();
     update_status();
 }
