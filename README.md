@@ -4,16 +4,16 @@
 
 A fast, lightweight, open-source remote desktop application for Linux, with native support for Wayland and X11.
 
-Scan a QR code once to save a Linux computer on your Android phone. Connect again from another network without entering an IP address, configuring a VPN or forwarding a port. Linux users can also open a remote graphical desktop through SSH.
+Scan a QR code once to save a Linux computer on your Android phone. Connect across networks over a direct P2P path without entering an IP address, configuring a VPN or forwarding a port. Linux users can also open a remote graphical desktop through SSH.
 
 <p align="center">
   <img src="docs/images/linux.png" alt="AfarDesk on Linux with the background service running and a paired phone" width="71%">
   <img src="docs/images/android.png" alt="The same computer saved as Studio-Linux on Android" width="24%">
 </p>
 
-**Development preview** · Linux 0.3.1 · Android 0.6 · [GPL-2.0-or-later](LICENSE)
+**Development preview** · Linux 0.4.0 · Android 0.7 · [GPL-2.0-or-later](LICENSE)
 
-[Quick start](#quick-start) · [Build](#build-from-source) · [Android controls](#android-controls) · [Background service](#background-service) · [SSH](#linux-to-linux-over-ssh) · [Troubleshooting](#troubleshooting)
+[Quick start](#quick-start) · [Direct connections](#direct-connections) · [Build](#build-from-source) · [Android controls](#android-controls) · [Background service](#background-service) · [SSH](#linux-to-linux-over-ssh) · [Troubleshooting](#troubleshooting)
 
 ## Quick start
 
@@ -25,6 +25,16 @@ Start with the [Linux build and Android APK](#build-from-source). The interface 
 4. **For future connections**, click **开启服务** (Start service) or **授权并开启** (Authorize and start) on Linux. Enable **登录时自动启动** to start the service each time you sign in. On the phone, tap **连接** (Connect) under **我的电脑** to reconnect.
 
 One phone can save several computers. Tap **…** on a computer's card to rename or remove it. Each computer accepts one paired phone and one viewer at a time. A saved pairing survives disconnects and restarts. The computer still needs an active graphical login and either a running service or a foreground sharing session.
+
+## Direct connections
+
+**仅 P2P 直连** (Direct only) is on by default, including for existing pairings. If either device requires it, AfarDesk waits for a direct IP path before sending credentials, desktop frames or input. If that path fails, the session ends. Some firewalls and NATs prevent a direct connection.
+
+- **On Linux**, stop the service or temporary share before changing **仅 P2P 直连**, then start sharing again.
+- **On Android**, tap the shield **仅直连** or **允许中继** on the home screen, change the switch and tap **保存**. This setting applies to every saved computer.
+- **During a session**, the Linux dashboard and the Android toolbar show **P2P 直连** (direct) or **中继连接** (relayed). Tap with two fingers or use Back to reveal the toolbar. Turn off direct-only on both devices to allow encrypted relay fallback. A direct path can still be used.
+
+**Upgrading** keeps your pairing. Install the new APK over the existing app with the same signing key. Reopen the Linux dashboard and restart any running host after the session ends. Direct-only requires both updated clients. Keep the saved computer and its data.
 
 ## Build from source
 
@@ -138,8 +148,8 @@ The SSH server must allow forwarding to `127.0.0.1:5908`. Keep this VNC port pri
 
 ## Network and privacy
 
-- **Automatic** uses [iroh](https://docs.iroh.computer/concepts/endpoints) and an encrypted QUIC stream. The phone verifies the computer's public key from the QR code. The endpoints try a direct path and can use a relay. Discovery publishes the endpoint ID and relay location. Relays can observe connection metadata. The [public relays](https://docs.iroh.computer/concepts/relays) are intended for development and testing.
-- **Self-hosted relay** uses the [included TCP relay](relay/relay.py) and end-to-end TLS. Select **自建中继** and enter `host:port`. See the [deployment guide in Chinese](relay/README.md#自建服务器部署). Switching an existing pairing to another transport requires revoking it and pairing again.
+- **Automatic** uses [iroh](https://docs.iroh.computer/concepts/endpoints) and encrypted QUIC. The phone verifies the computer's public key from the QR code. Even in direct-only mode, discovery, connection setup and [NAT traversal](https://docs.iroh.computer/concepts/nat-traversal) can use public infrastructure. Discovery publishes the endpoint ID and relay location. [Public relays](https://docs.iroh.computer/concepts/relays) can observe metadata and are intended for development and testing.
+- **Self-hosted relay** uses the [included TCP relay](relay/relay.py) and end-to-end TLS. This transport requires relay permission on both devices. To keep using an existing custom relay, disable direct-only on both devices. For a new pairing, select **自建中继** and enter `host:port`. The [deployment guide in Chinese](relay/README.md#自建服务器部署) covers changing transports, which requires a new pairing.
 - **SSH only** starts with `AFARDESK_RELAY='' ./build/afardesk`. This avoids automatic discovery on launch. To preselect a private relay, set `AFARDESK_RELAY` to its `host:port` instead.
 
 The QR invitation expires independently of the saved credential. Android protects the latter with Android Keystore. Linux stores pairing secrets in `$XDG_CONFIG_HOME/afardesk/phone.ini` (normally `~/.config/afardesk/phone.ini`). Never publish this file or a pairing QR code. If a phone is lost, revoke it on Linux. Removing a computer on Android only deletes the phone's copy.
@@ -149,6 +159,7 @@ The QR invitation expires independently of the saved credential. Android protect
 | Symptom | What to check |
 | --- | --- |
 | The phone cannot reconnect | Make sure the graphical session is logged in and the service is running. Check `systemctl --user status afardesk.service`. A saved pairing alone does not start sharing. |
+| Direct connection unavailable | Update both clients and restart the host. Try another network that allows UDP. If direct-only is required, leave it on and keep the pairing. |
 | Wayland prompts again after a monitor change | Select the display again. Pairing and screen permission are separate. Restoring control needs a compatible RemoteDesktop v2 backend and libportal with `xdp_portal_create_remote_desktop_session_full`. |
 | Wayland reports no usable sharing modes | Check the desktop portal and PipeWire. See the [portal diagnostics](relay/README.md#wayland-扫码后无法共享). |
 | Mouse works but keyboard access is missing | Update both clients. For a saved mouse-only grant, stop the service, click **更新授权** next to **允许远程控制** and approve the new grant. |
@@ -165,11 +176,12 @@ Run the local checks after building. Reconfigure Meson after the first Android b
 ```sh
 meson setup --reconfigure build
 meson test -C build --print-errorlogs
+CARGO_TARGET_DIR="$PWD/build-net/target" cargo test --manifest-path network/Cargo.toml --release --locked
 ```
 
 The suite uses Python 3, synthetic frames and local connections. GTK checks need `broadwayd`, GStreamer's `videotestsrc` and a free loopback port 5908. Additional checks use `dbus-run-session`, dbus-python, PyGObject, a JDK and libeis when available.
 
-The optional [relay-only smoke test](network/src/tests.rs) sends synthetic messages over the public network using temporary identities.
+The optional [relay-only smoke test](network/src/tests.rs) uses temporary identities. It checks that direct-only opens no application stream and that a mutually allowed relay carries synthetic messages.
 
 ```sh
 CARGO_TARGET_DIR="$PWD/build-net/target" cargo test --manifest-path network/Cargo.toml --release --locked relay_only -- --ignored

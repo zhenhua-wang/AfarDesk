@@ -4,16 +4,16 @@
 
 AfarDesk 是一款轻量、开源的 Linux 远程桌面应用，原生支持 Wayland 和 X11。
 
-用安卓手机扫码一次，就能保存一台 Linux 电脑。之后换个网络也能连接，无需填写 IP 地址、配置 VPN 或设置端口转发。两台 Linux 电脑之间也可以通过 SSH 访问图形桌面。
+用安卓手机扫码一次，就能保存一台 Linux 电脑。之后可以跨网络 P2P 直连，无需填写 IP 地址、配置 VPN 或设置端口转发。两台 Linux 电脑之间也可以通过 SSH 访问图形桌面。
 
 <p align="center">
   <img src="docs/images/linux.png" alt="Linux 端已配对手机，后台服务正在运行" width="71%">
   <img src="docs/images/android.png" alt="安卓端已保存同一台名为 Studio-Linux 的电脑" width="24%">
 </p>
 
-**开发预览版** · Linux 0.3.1 · Android 0.6 · [GPL-2.0-or-later](LICENSE)
+**开发预览版** · Linux 0.4.0 · Android 0.7 · [GPL-2.0-or-later](LICENSE)
 
-[快速开始](#快速开始) · [从源码构建](#从源码构建) · [手机操作](#手机操作) · [后台服务](#后台服务) · [SSH 连接](#通过-ssh-连接两台-linux-电脑) · [常见问题](#常见问题)
+[快速开始](#快速开始) · [直连设置](#直连设置) · [从源码构建](#从源码构建) · [手机操作](#手机操作) · [后台服务](#后台服务) · [SSH 连接](#通过-ssh-连接两台-linux-电脑) · [常见问题](#常见问题)
 
 ## 快速开始
 
@@ -25,6 +25,16 @@ AfarDesk 是一款轻量、开源的 Linux 远程桌面应用，原生支持 Way
 4. **开启后台服务。** 在电脑端点 **开启服务** 或 **授权并开启**。如果希望每次登录桌面时都启动服务，再打开 **登录时自动启动**。以后在手机的 **我的电脑** 中点 **连接** 即可。
 
 一部手机可以保存多台电脑，点电脑卡片上的 **…** 可重命名或移除。每台电脑目前只能配对一部手机，同时只接受一个查看端。断开连接或重启不会删除配对。重连时，电脑需要已登录图形桌面，并且正在运行后台服务或临时共享。
+
+## 直连设置
+
+**仅 P2P 直连** 默认开启，已有配对也适用。只要任意一端开启，AfarDesk 就会等到建立直连后才传输配对凭据、画面和输入。直连失效时会断开。部分防火墙和 NAT 环境可能无法建立直连。
+
+- **电脑端** 先停止后台服务或临时共享，调整 **仅 P2P 直连** 后重新开启服务或共享。
+- **安卓端** 点首页顶部的盾牌 **仅直连** 或 **允许中继**，调整开关后点 **保存**。此设置适用于手机上的所有电脑。
+- **连接中** 电脑面板和手机工具栏会显示 **P2P 直连** 或 **中继连接**。手机全屏时双指轻点或按返回键显示工具栏。两端都关闭仅直连后才允许中继转发加密数据，能直连时仍可直连。
+
+**升级保留已有配对。** 用同签名 APK 覆盖安装，保留应用数据。结束当前连接后重新打开电脑端，并重启正在运行的后台服务。默认直连模式要求两端均已升级，无需删除电脑或重新扫码。
 
 ## 从源码构建
 
@@ -138,8 +148,8 @@ SSH 服务端需要允许转发到 `127.0.0.1:5908`。本地 VNC 数据依靠 SS
 
 ## 网络与隐私
 
-- **自动连接** 通过 [iroh](https://docs.iroh.computer/concepts/endpoints) 建立加密的 QUIC 连接。手机使用二维码中的公钥验证电脑。双方会尝试直连，必要时使用中继。发现服务会收到端点 ID 和中继位置，中继能看到连接元数据。[公共中继](https://docs.iroh.computer/concepts/relays)面向开发与测试。
-- **自建中继** 使用项目附带的 [TCP 中继](relay/relay.py) 和端到端 TLS。选择 **自建中继** 并填写 `主机:端口`，具体步骤见[服务器部署指南](relay/README.md#自建服务器部署)。切换已配对设备的连接方式前，请先解除配对，再重新扫码。
+- **自动连接** 通过 [iroh](https://docs.iroh.computer/concepts/endpoints) 建立加密的 QUIC 连接。手机使用二维码中的公钥验证电脑。仅直连模式仍可使用公共服务完成设备发现、握手和 [NAT 打洞](https://docs.iroh.computer/concepts/nat-traversal)。发现服务会收到端点 ID 和中继位置，[公共中继](https://docs.iroh.computer/concepts/relays)可见连接元数据，面向开发与测试。
+- **自建中继** 使用项目附带的 [TCP 中继](relay/relay.py) 和端到端 TLS。继续使用原有自建中继时，在两端关闭仅直连即可。新配对还需选择 **自建中继** 并填写 `主机:端口`。切换自动连接与自建中继需要重新配对，详见[部署指南](relay/README.md#可选的自建中继)。
 - **仅使用 SSH** 时，运行 `AFARDESK_RELAY='' ./build/afardesk`，避免启动时连接公共发现服务。如需预选私有中继，将 `AFARDESK_RELAY` 设为对应的 `主机:端口`。
 
 二维码过期不影响已保存的重连凭据。Android 使用 Android Keystore 保护凭据。Linux 将配对密钥保存在 `$XDG_CONFIG_HOME/afardesk/phone.ini`，默认路径为 `~/.config/afardesk/phone.ini`。请勿公开这个文件或配对二维码。手机丢失后，请在 Linux 端解除配对。手机端移除电脑只会删除本机记录。
@@ -150,6 +160,7 @@ SSH 服务端需要允许转发到 `127.0.0.1:5908`。本地 VNC 数据依靠 SS
 | --- | --- |
 | 已配对的手机无法重连 | 确认电脑已登录图形桌面并开启服务。可用 `systemctl --user status afardesk.service` 查看状态。仅保存配对不会自动开启共享。 |
 | 更换显示器后 Wayland 再次询问 | 重新选择屏幕即可。配对与屏幕授权相互独立。恢复远程控制需要兼容的 RemoteDesktop v2 后端，以及支持 `xdp_portal_create_remote_desktop_session_full` 的 libportal。 |
+| 提示直连不可用 | 更新两端并重启电脑后台服务，尝试允许 UDP 的网络。需要仅直连时保持开关开启，保留配对即可。 |
 | Wayland 提示没有可用的共享模式 | 检查桌面门户与 PipeWire，详见[门户诊断步骤](relay/README.md#wayland-扫码后无法共享)。 |
 | 鼠标可用但没有键盘权限 | 先更新两端。如果旧授权只允许鼠标，停止服务后点击 **允许远程控制** 旁的 **更新授权**，按系统提示重新授权。 |
 | 更新电脑程序后服务仍是旧版 | 结束当前共享，再用 `systemctl --user try-restart afardesk.service` 重启正在运行的服务。 |
@@ -165,11 +176,12 @@ SSH 服务端需要允许转发到 `127.0.0.1:5908`。本地 VNC 数据依靠 SS
 ```sh
 meson setup --reconfigure build
 meson test -C build --print-errorlogs
+CARGO_TARGET_DIR="$PWD/build-net/target" cargo test --manifest-path network/Cargo.toml --release --locked
 ```
 
 测试使用 Python 3、合成画面和本机连接。GTK 测试需要 `broadwayd`、GStreamer 的 `videotestsrc` 和空闲的本机 5908 端口。其他测试会按需使用 `dbus-run-session`、dbus-python、PyGObject、JDK 和 libeis。
 
-以下是可选的[公网中继测试](network/src/tests.rs)，通过临时身份在公共网络上传输测试消息。
+可选的[公网中继测试](network/src/tests.rs)使用临时身份，验证仅直连时不会打开应用数据流，双方允许中继时可传输测试消息。
 
 ```sh
 CARGO_TARGET_DIR="$PWD/build-net/target" cargo test --manifest-path network/Cargo.toml --release --locked relay_only -- --ignored
