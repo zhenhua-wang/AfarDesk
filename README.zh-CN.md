@@ -7,8 +7,8 @@ AfarDesk 是一款轻量、开源的 Linux 远程桌面应用，原生支持 Way
 安卓手机扫码、两台 Linux 电脑交换一次性邀请码，配对后就能保存电脑并跨网络 P2P 直连。Linux 端可直接打开远程桌面或调用本机系统终端，无需填写 IP 地址或输入 SSH 命令。
 
 <p align="center">
-  <img src="docs/images/linux.png" alt="Linux 端按访问方向分组的设备列表与本机服务开关" width="71%">
-  <img src="docs/images/android.png" alt="安卓端已保存同一台名为 Studio-Linux 的电脑" width="24%">
+  <img src="docs/images/linux-zh.png" alt="Linux 端按访问方向分组的设备列表与本机服务开关" width="71%">
+  <img src="docs/images/android-zh.png" alt="安卓端已保存同一台名为 Studio-Linux 的电脑" width="24%">
 </p>
 
 **开发预览版** · Linux 0.4.0 · Android 0.8 · [GPL-2.0-or-later](LICENSE)
@@ -16,6 +16,8 @@ AfarDesk 是一款轻量、开源的 Linux 远程桌面应用，原生支持 Way
 [快速开始](#快速开始) · [电脑配对](#两台-linux-电脑直连) · [直连设置](#直连设置) · [从源码构建](#从源码构建) · [手机操作](#手机操作) · [后台服务](#后台服务) · [SSH 连接](#通过-ssh-连接两台-linux-电脑) · [常见问题](#常见问题)
 
 ## 快速开始
+
+**界面语言** · 两端默认跟随系统首选语言。中文环境显示简体中文，其他语言环境显示英文。点 Linux 标题栏的 **中文** 或 **EN**，或点安卓首页右上角的地球图标，可以手动选择语言。每台设备单独记住选择，选 **跟随系统** 即可恢复自动切换。界面语言不影响远程输入和配对。
 
 电脑之间连接请直接看[两台 Linux 电脑直连](#两台-linux-电脑直连)。使用手机连接时，先准备好 [Linux 程序和 Android 安装包](#从源码构建)。
 
@@ -34,7 +36,7 @@ AfarDesk 是一款轻量、开源的 Linux 远程桌面应用，原生支持 Way
 2. **控制端**点 **添加设备 → 连接其他电脑**，粘贴通过可信渠道收到的一次性邀请码。邀请码两分钟内有效。核对两端的六位数字和拟授权的权限，一致后在被控端点 **确认授权**。
 3. **下次连接**，在 **本机访问对方** 组中找到目标电脑，点 **查看桌面**、**控制桌面** 或 **打开终端**。只显示已获授权的操作。桌面按 F11 切换全屏，终端输入 `exit` 退出。被控端可以关闭 AfarDesk 窗口，服务会继续运行。
 
-<p align="center"><img src="docs/images/computers.png" alt="深色主题下的设备权限摘要、桌面和终端连接入口" width="760"></p>
+<p align="center"><img src="docs/images/computers-zh.png" alt="深色主题下的设备权限摘要、桌面和终端连接入口" width="760"></p>
 
 **终端权限允许对方用你的 Linux 账号执行命令、读写文件。** 只授权给可信电脑。两端均需 `ssh-keygen`。控制端需安装 `ssh` 和终端模拟器，被控端需安装支持普通用户公钥登录的 [OpenSSH sshd](https://man.openbsd.org/sshd.8)。AfarDesk 在配对时保存 SSH 主机公钥，连接时按需在直连通道上启动独立的 SSH 进程。无需开启系统 SSH 服务、开放 22 端口或修改 `~/.ssh`。想指定终端可用 `TERMINAL=kitty ./build/afardesk`，只填写可执行文件名或路径。
 
@@ -188,6 +190,7 @@ systemctl --user status afardesk.service
 
 | 现象 | 处理方法 |
 | --- | --- |
+| Linux 界面的中文显示为方框 | AfarDesk 使用系统字体，Inter 为可选字体。请安装支持简体中文的字体，如 Noto Sans CJK SC 或思源黑体 CN，然后重新打开应用。 |
 | 已配对的手机无法重连 | 确认电脑已登录图形桌面并开启服务。可用 `systemctl --user status afardesk.service` 查看状态。仅保存配对不会自动开启共享。 |
 | 更换显示器后 Wayland 再次询问 | 重新选择屏幕即可。配对与屏幕授权相互独立。恢复远程控制需要兼容的 RemoteDesktop v2 后端，以及支持 `xdp_portal_create_remote_desktop_session_full` 的 libportal。 |
 | 提示直连不可用 | 更新两端并重启电脑后台服务，尝试允许 UDP 的网络。需要仅直连时保持开关开启，保留配对即可。 |
