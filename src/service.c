@@ -22,7 +22,7 @@ SessionPath session_path(const char *event) {
     return PATH_IDLE;
 }
 
-static ServiceInfo parse_status(const char *output) {
+ServiceInfo service_parse_status(const char *output) {
     ServiceInfo state = {0};
     g_auto(GStrv) lines = g_strsplit(output, "\n", -1);
     for (char **line = lines; *line; line++) {
@@ -40,6 +40,8 @@ static ServiceInfo parse_status(const char *output) {
             const char *event = value + strlen("AfarDesk ");
             state.path = session_path(event);
             state.retrying = !strcmp(event, "retrying");
+            if (g_str_has_prefix(event, "phone-error "))
+                state.phone_error = (int)g_ascii_strtoll(event + strlen("phone-error "), NULL, 10);
         } else if (g_str_has_prefix(*line, "NeedDaemonReload="))
             state.needs_reload = !strcmp(value, "yes");
         else if (g_str_has_prefix(*line, "UnitFileState="))
@@ -67,7 +69,7 @@ static void finished(GObject *object, GAsyncResult *result, gpointer data) {
         run("show", UNIT, PROPERTIES);
         return;
     }
-    info = parse_status(out ?: "");
+    info = service_parse_status(out ?: "");
     busy = FALSE;
     if (pending != SERVICE_CHECK) {
         ServiceAction action = pending;

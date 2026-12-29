@@ -1,74 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "desktop.h"
 #include "pairing.h"
+#include "widgets.h"
 
 #define ASSETS "/org/afardesk/"
-
-static GtkWidget *style(GtkWidget *widget, const char *name) {
-    gtk_style_context_add_class(gtk_widget_get_style_context(widget), name);
-    return widget;
-}
-
-static GtkWidget *pack(GtkWidget *box, GtkWidget *widget, gboolean grow) {
-    gtk_box_pack_start(GTK_BOX(box), widget, grow, grow, 0);
-    return widget;
-}
-
-static GtkWidget *column(int gap) {
-    return gtk_box_new(GTK_ORIENTATION_VERTICAL, gap);
-}
-
-static GtkWidget *row(int gap) {
-    return gtk_box_new(GTK_ORIENTATION_HORIZONTAL, gap);
-}
-
-static void inset(GtkWidget *widget, int horizontal, int vertical) {
-    gtk_widget_set_margin_start(widget, horizontal);
-    gtk_widget_set_margin_end(widget, horizontal);
-    gtk_widget_set_margin_top(widget, vertical);
-    gtk_widget_set_margin_bottom(widget, vertical);
-}
-
-static GtkWidget *label(const char *text, const char *name) {
-    GtkWidget *widget = style(gtk_label_new(text), name);
-    gtk_label_set_xalign(GTK_LABEL(widget), 0);
-    return widget;
-}
-
-static GtkWidget *icon(const char *name, int size) {
-    GtkWidget *image = gtk_image_new_from_icon_name(name, GTK_ICON_SIZE_MENU);
-    gtk_image_set_pixel_size(GTK_IMAGE(image), size);
-    gtk_widget_set_valign(image, GTK_ALIGN_CENTER);
-    return image;
-}
-
-static GtkWidget *button(const char *text, const char *name) {
-    GtkWidget *b = style(gtk_button_new_with_label(text), name);
-    gtk_widget_set_valign(b, GTK_ALIGN_CENTER);
-    return b;
-}
-
-static GtkWidget *setting(GtkWidget *box, const char *image, const char *title, const char *detail) {
-    GtkWidget *line = pack(box, row(12), TRUE);
-    gtk_widget_set_size_request(line, -1, detail ? 61 : 50);
-    pack(line, style(icon(image, 18), "glyph"), FALSE);
-    GtkWidget *labels = pack(line, column(2), TRUE);
-    gtk_widget_set_valign(labels, GTK_ALIGN_CENTER);
-    pack(labels, label(title, "row-title"), FALSE);
-    if (detail) pack(labels, label(detail, "desc"), FALSE);
-    return line;
-}
-
-static GtkWidget *setting_switch(GtkWidget *line, const char *name) {
-    GtkWidget *toggle = pack(line, gtk_switch_new(), FALSE);
-    gtk_widget_set_valign(toggle, GTK_ALIGN_CENTER);
-    atk_object_set_name(gtk_widget_get_accessible(toggle), name);
-    return toggle;
-}
-
-static void divider(GtkWidget *box) {
-    pack(box, gtk_separator_new(GTK_ORIENTATION_HORIZONTAL), FALSE);
-}
 
 static void theme(GtkWidget *window) {
     GdkRGBA color;
@@ -102,7 +37,7 @@ static void titlebar(Desktop *ui) {
     }
     pack(brand, label("AfarDesk", "brand"), FALSE);
     gtk_header_bar_pack_start(GTK_HEADER_BAR(bar), brand);
-    ui->ssh_menu = style(gtk_menu_button_new(), "minor");
+    ui->ssh_menu = style(style(gtk_menu_button_new(), "minor"), "quiet");
     GtkWidget *title = row(7);
     pack(title, icon("utilities-terminal-symbolic", 16), FALSE);
     pack(title, gtk_label_new("SSH 连接"), FALSE);
@@ -126,84 +61,128 @@ static void titlebar(Desktop *ui) {
     gtk_menu_button_set_popover(GTK_MENU_BUTTON(ui->ssh_menu), popover);
 }
 
-static void device_card(Desktop *ui, GtkWidget *parent) {
-    GtkWidget *card = pack(parent, style(column(0), "panel"), TRUE);
-    gtk_widget_set_size_request(card, 334, -1);
-    ui->device = pack(card, column(0), TRUE);
-    GtkWidget *sky = pack(ui->device, style(column(0), "landscape"), TRUE);
-    gtk_widget_set_size_request(sky, -1, 186);
-    ui->path = pack(sky, label("", "path"), FALSE);
-    gtk_widget_set_halign(ui->path, GTK_ALIGN_START);
-    gtk_widget_set_margin_top(ui->path, 18);
-    gtk_widget_set_margin_start(ui->path, 18);
+static void phone_card(Desktop *ui) {
+    ui->phone_card = pack(ui->devices, style(column(0), "panel"), FALSE);
+    GtkWidget *body = pack(ui->phone_card, column(14), FALSE);
+    inset(body, 19, 17);
+    GtkWidget *head = pack(body, row(12), FALSE);
+    pack(head, style(icon("phone-symbolic", 23), "phone-icon"), FALSE);
+    GtkWidget *name = pack(head, column(3), TRUE);
+    gtk_widget_set_valign(name, GTK_ALIGN_CENTER);
+    ui->phone = pack(name, label("Android 手机", "device-title"), FALSE);
+    ui->phone_detail = pack(name, label("", "secondary"), FALSE);
+    ui->path = pack(head, label("", "path"), FALSE);
+    gtk_widget_set_valign(ui->path, GTK_ALIGN_CENTER);
+    ui->forget = pack(head, symbol_button("user-trash-symbolic", NULL, "quiet"), FALSE);
+    gtk_widget_set_tooltip_text(ui->forget, "解除手机配对");
+    atk_object_set_name(gtk_widget_get_accessible(ui->forget), "解除手机配对");
+
+    ui->invitation = pack(body, column(6), FALSE);
+    ui->qr_image = pack(ui->invitation, style(gtk_image_new(), "qr"), FALSE);
+    gtk_widget_set_halign(ui->qr_image, GTK_ALIGN_CENTER);
+    GtkWidget *tip = pack(ui->invitation, label("在手机端点「扫码添加电脑」", "secondary"), FALSE);
+    gtk_label_set_xalign(GTK_LABEL(tip), .5);
+    GtkWidget *actions = pack(body, row(9), FALSE);
+    ui->share = pack(actions, button("显示二维码", "blue"), FALSE);
+    ui->settings_btn = pack(actions, symbol_button("preferences-system-symbolic", "共享设置", "aux"), FALSE);
+    ui->guide = pack(actions, label("在手机端点「连接」", "secondary"), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(ui->guide), 1);
+}
+
+static GtkWidget *device_menu(Desktop *ui) {
+    GtkWidget *add = style(gtk_menu_button_new(), "blue");
+    GtkWidget *title = row(7);
+    pack(title, icon("list-add-symbolic", 16), FALSE);
+    pack(title, gtk_label_new("添加设备"), FALSE);
+    gtk_container_add(GTK_CONTAINER(add), title);
+    GtkWidget *menu = style(gtk_popover_new(add), "desk-popover");
+    GtkWidget *choices = column(4);
+    inset(choices, 7, 7);
+    gtk_container_add(GTK_CONTAINER(menu), choices);
+    ui->add_pc = pack(choices, symbol_button("computer-symbolic", "添加电脑", "choice"), FALSE);
+    ui->add_phone = pack(choices, style(gtk_button_new(), "choice"), FALSE);
+    GtkWidget *phone = row(7);
+    pack(phone, icon("phone-symbolic", 16), FALSE);
+    ui->phone_action = pack(phone, gtk_label_new("添加手机"), FALSE);
+    gtk_container_add(GTK_CONTAINER(ui->add_phone), phone);
+    g_signal_connect_swapped(ui->add_pc, "clicked", G_CALLBACK(gtk_popover_popdown), menu);
+    g_signal_connect_swapped(ui->add_phone, "clicked", G_CALLBACK(gtk_popover_popdown), menu);
+    gtk_widget_show_all(choices);
+    gtk_menu_button_set_popover(GTK_MENU_BUTTON(add), menu);
+    return add;
+}
+
+static void devices(Desktop *ui) {
+    GtkWidget *left = pack(ui->home, column(14), TRUE);
+    gtk_widget_set_size_request(left, 422, -1);
+    GtkWidget *header = pack(left, row(10), FALSE);
+    pack(header, label("我的设备", "section-title"), FALSE);
+    ui->count = pack(header, style(label("", "badge"), "device-count"), FALSE);
+    gtk_widget_set_valign(ui->count, GTK_ALIGN_CENTER);
+    ui->add = device_menu(ui);
+    gtk_box_pack_end(GTK_BOX(header), ui->add, FALSE, FALSE, 0);
+    GtkWidget *scroll = ui->device_scroll = pack(left, gtk_scrolled_window_new(NULL, NULL), TRUE);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(scroll), 390);
+    ui->devices = column(13);
+    gtk_container_add(GTK_CONTAINER(scroll), ui->devices);
+    gtk_widget_set_margin_bottom(ui->devices, 6);
+    phone_card(ui);
+}
+
+static void local_computer(Desktop *ui) {
+    ui->sidebar = pack(ui->home, column(14), FALSE);
+    gtk_widget_set_size_request(ui->sidebar, 358, -1);
+    GtkWidget *card = pack(ui->sidebar, style(column(0), "panel"), FALSE);
+    GtkWidget *sky = pack(card, style(column(0), "landscape"), FALSE);
+    gtk_widget_set_size_request(sky, -1, 130);
     GtkWidget *caption = pack(sky, column(4), TRUE);
     gtk_widget_set_valign(caption, GTK_ALIGN_END);
-    inset(caption, 23, 22);
+    inset(caption, 20, 17);
     GtkWidget *host = pack(caption, label(g_get_host_name(), "hostname"), FALSE);
     gtk_label_set_ellipsize(GTK_LABEL(host), PANGO_ELLIPSIZE_END);
     gtk_widget_set_tooltip_text(host, g_get_host_name());
     GtkWidget *os = pack(caption, row(7), FALSE);
     pack(os, icon("video-display-symbolic", 15), FALSE);
     pack(os, label(using_wayland() ? "本机   ·   Linux / Wayland" : "本机   ·   Linux / X11", "system"), FALSE);
-
-    GtkWidget *paired = pack(ui->device, row(13), FALSE);
-    inset(paired, 22, 22);
-    pack(paired, style(icon("phone-symbolic", 24), "phone-icon"), FALSE);
-    GtkWidget *text = pack(paired, column(4), TRUE);
-    ui->phone = pack(text, label("Android 手机", "heading"), FALSE);
-    ui->phone_detail = pack(text, label("尚未配对", "secondary"), FALSE);
-    ui->forget = pack(paired, style(button("解除配对", "quiet"), "minor"), FALSE);
-
-    ui->invitation = pack(card, column(8), TRUE);
-    gtk_widget_set_valign(ui->invitation, GTK_ALIGN_CENTER);
-    GtkWidget *scan = pack(ui->invitation, label("扫码配对", "heading"), FALSE);
-    gtk_widget_set_halign(scan, GTK_ALIGN_CENTER);
-    ui->qr_image = pack(ui->invitation, style(gtk_image_new(), "qr"), FALSE);
-    gtk_widget_set_halign(ui->qr_image, GTK_ALIGN_CENTER);
-    GtkWidget *tip = pack(ui->invitation, label("打开手机端 AfarDesk，点「扫码添加电脑」", "secondary"), FALSE);
-    gtk_widget_set_halign(tip, GTK_ALIGN_CENTER);
-
-    ui->share = pack(card, button("开始共享", "aux"), FALSE);
-    ui->guide = pack(card, label("在手机上选择这台电脑，点「连接」", "guide"), FALSE);
-    gtk_label_set_xalign(GTK_LABEL(ui->guide), .5);
-    inset(ui->share, 22, 0);
-    inset(ui->guide, 22, 0);
-    gtk_widget_set_margin_bottom(ui->share, 22);
-    gtk_widget_set_margin_bottom(ui->guide, 22);
+    GtkWidget *access = pack(card, column(0), FALSE);
+    inset(access, 18, 5);
+    ui->service_btn = service_line(access, "video-display-symbolic", "远程桌面", "手机和电脑", &ui->badge);
+    gtk_widget_set_tooltip_text(ui->service_btn, "启停手机和电脑的远程桌面连接");
+    divider(access);
+    ui->terminal_btn = service_line(access, "utilities-terminal-symbolic", "远程终端",
+                                    "仅已授权的电脑", &ui->terminal_badge);
+    gtk_widget_set_tooltip_text(ui->terminal_btn, "启停通过 P2P 连接的系统终端");
+    divider(access);
+    ui->login = setting_switch(setting(access, "avatar-default-symbolic", "登录后启动桌面服务", NULL),
+                               "登录后启动桌面服务");
+    divider(access);
+    GtkWidget *line = setting(access, "system-shutdown-symbolic", "终端开机可用", "登录桌面前可连接");
+    ui->linger_btn = pack(line, style(button("设置", "quiet"), "minor"), FALSE);
 }
 
-static void service_card(Desktop *ui, GtkWidget *parent) {
-    GtkWidget *card = pack(parent, style(column(0), "panel"), FALSE);
-    GtkWidget *content = pack(card, column(0), FALSE);
-    inset(content, 21, 17);
-    gtk_widget_set_margin_bottom(content, 6);
-    GtkWidget *line = pack(content, row(10), FALSE);
-    pack(line, label("后台服务", "heading"), FALSE);
-    ui->badge = pack(line, label("检测中", "badge"), FALSE);
-    gtk_widget_set_valign(ui->badge, GTK_ALIGN_CENTER);
-    ui->refresh = style(style(gtk_button_new(), "quiet"), "icon");
-    gtk_container_add(GTK_CONTAINER(ui->refresh), icon("view-refresh-symbolic", 15));
-    gtk_widget_set_tooltip_text(ui->refresh, "刷新服务状态");
-    gtk_widget_set_valign(ui->refresh, GTK_ALIGN_CENTER);
-    pack(line, ui->refresh, FALSE);
-    ui->service_btn = button("开启服务", "blue");
-    gtk_box_pack_end(GTK_BOX(line), ui->service_btn, FALSE, FALSE, 0);
-    ui->service_note = pack(content, label("正在查询服务状态…", "secondary"), FALSE);
+static void settings(Desktop *ui) {
+    ui->options = gtk_dialog_new_with_buttons("共享设置", GTK_WINDOW(ui->window),
+        GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT | GTK_DIALOG_USE_HEADER_BAR,
+        "完成", GTK_RESPONSE_CLOSE, NULL);
+    style(ui->options, "afardesk");
+    gtk_window_set_resizable(GTK_WINDOW(ui->options), FALSE);
+    g_signal_connect_swapped(ui->settings_btn, "clicked", G_CALLBACK(gtk_window_present), ui->options);
+    g_signal_connect_swapped(ui->options, "response", G_CALLBACK(gtk_widget_hide), ui->options);
+    g_signal_connect(ui->options, "delete-event", G_CALLBACK(gtk_widget_hide_on_delete), NULL);
+    GtkWidget *panel = pack(gtk_dialog_get_content_area(GTK_DIALOG(ui->options)), style(column(0), "panel"), TRUE);
+    inset(panel, 14, 14);
+    GtkWidget *content = pack(panel, column(0), TRUE);
+    inset(content, 21, 12);
+    gtk_widget_set_size_request(content, 344, -1);
+    GtkWidget *status = pack(content, row(9), FALSE);
+    ui->service_note = pack(status, label("", "secondary"), TRUE);
     gtk_label_set_line_wrap(GTK_LABEL(ui->service_note), TRUE);
-    gtk_label_set_max_width_chars(GTK_LABEL(ui->service_note), 26);
-    gtk_widget_set_margin_top(ui->service_note, 8);
-    gtk_widget_set_margin_bottom(ui->service_note, 15);
+    gtk_label_set_max_width_chars(GTK_LABEL(ui->service_note), 23);
+    ui->refresh = pack(status, symbol_button("view-refresh-symbolic", NULL, "quiet"), FALSE);
+    gtk_widget_set_tooltip_text(ui->refresh, "刷新远程桌面服务状态");
+    gtk_widget_set_margin_bottom(status, 8);
     divider(content);
-    ui->login = setting_switch(setting(content, "system-shutdown-symbolic", "登录时自动启动", NULL), "登录时自动启动");
-}
-
-static void settings(Desktop *ui, GtkWidget *parent) {
-    GtkWidget *card = pack(parent, style(column(0), "panel"), TRUE);
-    GtkWidget *content = pack(card, column(0), TRUE);
-    inset(content, 21, 18);
-    gtk_widget_set_margin_bottom(content, 8);
-    GtkWidget *heading = pack(content, label("共享设置", "heading"), FALSE);
-    gtk_widget_set_margin_bottom(heading, 5);
     GtkWidget *access = setting(content, "input-mouse-symbolic", "允许远程控制", "允许使用鼠标和键盘");
     ui->renew = pack(access, style(button("更新授权", "aux"), "minor"), FALSE);
     gtk_widget_set_tooltip_text(ui->renew, "重新申请鼠标和键盘权限，保留手机配对");
@@ -231,6 +210,7 @@ static void settings(Desktop *ui, GtkWidget *parent) {
     ui->relay = pack(content, gtk_entry_new(), FALSE);
     gtk_entry_set_placeholder_text(GTK_ENTRY(ui->relay), "中继地址，例如 relay.example.org:8443");
     gtk_widget_set_margin_bottom(ui->relay, 9);
+    gtk_widget_show_all(gtk_dialog_get_content_area(GTK_DIALOG(ui->options)));
 }
 
 void desktop_path(Desktop *ui, SessionPath path, gboolean waiting) {
@@ -240,9 +220,9 @@ void desktop_path(Desktop *ui, SessionPath path, gboolean waiting) {
     if (path == PATH_DIRECT) gtk_style_context_add_class(style, "direct");
     if (path == PATH_RELAY) gtk_style_context_add_class(style, "relay");
     gtk_label_set_text(GTK_LABEL(ui->path),
-        path == PATH_DIRECT ? "●  P2P 直连  ·  端到端加密" :
-        path == PATH_RELAY ? "●  中继连接  ·  端到端加密" :
-        path == PATH_UNKNOWN ? "●  已连接  ·  路径待确认" : "○  等待连接");
+        path == PATH_DIRECT ? "P2P 直连" :
+        path == PATH_RELAY ? "中继连接" :
+        path == PATH_UNKNOWN ? "路径待确认" : "等待连接");
     gtk_widget_set_visible(ui->path, waiting || path != PATH_IDLE);
 }
 
@@ -252,30 +232,28 @@ void desktop_badge(Desktop *ui, const char *text, gboolean active) {
     if (active) gtk_style_context_add_class(ctx, "running");
     else gtk_style_context_remove_class(ctx, "running");
     GtkStyleContext *btn = gtk_widget_get_style_context(ui->service_btn);
-    gtk_style_context_remove_class(btn, active ? "blue" : "stop");
-    gtk_style_context_add_class(btn, active ? "stop" : "blue");
+    gtk_style_context_remove_class(btn, active ? "aux" : "stop");
+    gtk_style_context_add_class(btn, active ? "stop" : "aux");
 }
 
 Desktop desktop_new(void) {
     Desktop ui = {0};
     ui.window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_window_set_title(GTK_WINDOW(ui.window), "AfarDesk");
-    gtk_window_set_default_size(GTK_WINDOW(ui.window), 830, 512);
+    gtk_window_set_default_size(GTK_WINDOW(ui.window), 890, 604);
     theme(ui.window);
     titlebar(&ui);
-    GtkWidget *root = column(16);
-    inset(root, 24, 22);
+    GtkWidget *root = column(14);
+    inset(root, 24, 21);
     gtk_widget_set_margin_bottom(root, 15);
     gtk_container_add(GTK_CONTAINER(ui.window), root);
-    ui.home = pack(root, row(18), TRUE);
-    device_card(&ui, ui.home);
-    GtkWidget *right = pack(ui.home, column(16), TRUE);
-    gtk_widget_set_size_request(right, 390, -1);
-    service_card(&ui, right);
-    settings(&ui, right);
-    GtkWidget *foot = pack(root, row(8), FALSE);
-    pack(foot, style(icon("dialog-information-symbolic", 16), "glyph"), FALSE);
-    ui.status = pack(foot, label("", "foot"), TRUE);
+    ui.home = pack(root, row(20), TRUE);
+    devices(&ui);
+    local_computer(&ui);
+    settings(&ui);
+    GtkWidget *foot = pack(root, row(9), FALSE);
+    pack(foot, style(icon("security-high-symbolic", 16), "glyph"), FALSE);
+    ui.status = pack(foot, label("电脑之间仅使用 P2P 直连。", "foot"), TRUE);
     gtk_label_set_line_wrap(GTK_LABEL(ui.status), TRUE);
     gtk_label_set_max_width_chars(GTK_LABEL(ui.status), 55);
     gtk_label_set_selectable(GTK_LABEL(ui.status), TRUE);

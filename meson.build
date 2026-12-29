@@ -21,7 +21,8 @@ host_deps = [dependency('libvncserver'), portal, dependency('libxxhash', version
   dependency('x11'), dependency('xtst'), dependency('openssl', version: '>=3'), dependency('libturbojpeg', version: '>=3')]
 assets = import('gnome').compile_resources('desktop-assets', 'src/desktop.gresource.xml',
   source_dir: ['src', 'android/res/drawable-nodpi'], c_name: 'afardesk')
-desktop = ['src/main.c', 'src/desktop.c', 'src/service.c', 'src/pairing.c', assets]
+dashboard = ['src/desktop.c', 'src/service.c', 'src/pairing.c', 'src/computers.c', 'src/pc-ui.c', 'src/pc-terminal.c', assets]
+desktop = ['src/main.c', dashboard]
 executable('afardesk', desktop, dependencies: [gtk, viewer, qr], install: true)
 host_link_args = ['-Wl,--gc-sections']
 if get_option('buildtype') == 'release'
@@ -65,8 +66,7 @@ foreach name : ['afardesk', 'afardesk-terminal']
 endforeach
 
 if find_program('broadwayd', required: false).found()
-  probe = executable('viewer-test', 'tests/viewer.c', 'src/desktop.c', 'src/service.c',
-    'src/pairing.c', assets, dependencies: [gtk, viewer, qr])
+  probe = executable('viewer-test', 'tests/viewer.c', dashboard, dependencies: [gtk, viewer, qr])
   test('loopback', find_program('python3'), args: [files('tests/smoke.py'), host, probe])
   dbus = find_program('dbus-run-session', required: false)
   if dbus.found()

@@ -6,14 +6,39 @@
 static gboolean started_test, received;
 static const char *test_code;
 
+static gboolean approve_dialog(gpointer unused G_GNUC_UNUSED) {
+    g_autoptr(GList) windows = gtk_window_list_toplevels();
+    for (GList *it = windows; it; it = it->next) {
+        if (GTK_IS_MESSAGE_DIALOG(it->data) && gtk_widget_get_visible(it->data)) {
+            gtk_dialog_response(GTK_DIALOG(it->data), GTK_RESPONSE_OK);
+            return G_SOURCE_REMOVE;
+        }
+    }
+    g_assert_not_reached();
+}
+
+static void approve_button(GtkWidget *button) {
+    g_assert_true(gtk_widget_is_sensitive(button));
+    g_idle_add(approve_dialog, NULL);
+    gtk_button_clicked(GTK_BUTTON(button));
+}
+
 static gboolean check_service(gpointer unused G_GNUC_UNUSED) {
     static int step;
     if (!checked_service || action != SERVICE_CHECK) return G_SOURCE_CONTINUE;
+    if (!gtk_widget_get_sensitive(ui.terminal_btn)) return G_SOURCE_CONTINUE;
     g_assert_true(service.available);
     g_assert_null(host);
     switch (step++) {
     case 0:
         g_assert_true(paired && can_restore && service.enabled && !service.running);
+        g_assert_true(pc_has_remotes());
+        g_assert_true(gtk_widget_get_mapped(ui.phone_card));
+        g_assert_cmpstr(gtk_label_get_text(GTK_LABEL(ui.count)), ==, "2");
+        gtk_button_clicked(GTK_BUTTON(ui.settings_btn));
+        g_assert_true(gtk_widget_get_visible(ui.options));
+        gtk_dialog_response(GTK_DIALOG(ui.options), GTK_RESPONSE_CLOSE);
+        g_assert_false(gtk_widget_get_visible(ui.options));
         g_assert_true(checked(ui.direct));
         g_assert_false(gtk_widget_get_visible(ui.path));
         gtk_switch_set_active(GTK_SWITCH(ui.direct), FALSE);
@@ -87,6 +112,25 @@ static gboolean check_service(gpointer unused G_GNUC_UNUSED) {
         g_assert_true(service.path == PATH_UNKNOWN);
         g_assert_nonnull(strstr(gtk_label_get_text(GTK_LABEL(ui.path)), "路径待确认"));
         g_assert_nonnull(strstr(gtk_label_get_text(GTK_LABEL(ui.status)), "重启后台服务"));
+        g_assert_false(gtk_widget_get_sensitive(ui.linger_btn));
+        approve_button(ui.terminal_btn);
+        break;
+    case 11:
+        g_assert_cmpstr(gtk_button_get_label(GTK_BUTTON(ui.terminal_btn)), ==, "停止服务");
+        approve_button(ui.linger_btn);
+        break;
+    case 12:
+        g_assert_cmpstr(gtk_button_get_label(GTK_BUTTON(ui.linger_btn)), ==, "已开启");
+        approve_button(ui.terminal_btn);
+        break;
+    case 13:
+        g_assert_true(service.running);
+        g_assert_cmpstr(gtk_button_get_label(GTK_BUTTON(ui.terminal_btn)), ==, "开启服务");
+        g_assert_cmpstr(gtk_button_get_label(GTK_BUTTON(ui.linger_btn)), ==, "仅账号驻留");
+        approve_button(ui.linger_btn);
+        break;
+    case 14:
+        g_assert_false(gtk_widget_get_sensitive(ui.linger_btn));
         gtk_main_quit();
         return G_SOURCE_REMOVE;
     }

@@ -12,8 +12,25 @@ with tempfile.TemporaryDirectory() as tmp:
     d = Path(tmp)
     probe = shutil.copy(sys.argv[1], d/'client')
     (d/'afardesk.service').touch()
+    (d/'afardesk-terminal.service').touch()
     (d/'afardesk').mkdir()
     (d/'afardesk/phone.ini').write_text('[pair]\nrelay=auto\n[auto]\ncontrol=true\n')
+    remotes = d/'afardesk/computers/remotes'
+    remotes.mkdir(mode=0o700, parents=True)
+    remote = remotes / ('a' * 64 + '.ini')
+    remote.write_text('[device]\nname=Studio\naccess=5\n')
+    remote.chmod(0o600)
+    (d/'loginctl').write_text("""#!/bin/sh
+set -eu
+case "$1" in
+  show-user) echo no; exit 0 ;;
+  enable-linger) touch linger ;;
+  disable-linger) rm linger ;;
+  *) exit 1 ;;
+esac
+echo "$1" >> actions
+""")
+    (d/'loginctl').chmod(0o700)
     (d/'enabled').touch()
     (d/'loaded').touch()
     (d/'stale').touch()
@@ -21,6 +38,21 @@ with tempfile.TemporaryDirectory() as tmp:
     ctl.write_text("""#!/bin/sh
 set -eu
 test "$1" = --user
+if test "$3" = show && test "$5" = afardesk-terminal.service; then
+    echo ActiveState=inactive
+    echo UnitFileState=disabled
+    exit 0
+fi
+if test "$3" = --now; then
+    case "$4" in
+      enable) test "$5" = "$PWD/afardesk-terminal.service"; touch terminal ;;
+      disable) test "$5" = afardesk-terminal.service; test -f linger; rm terminal ;;
+      *) exit 1 ;;
+    esac
+    test -f running
+    echo "terminal-$4" >> actions
+    exit 0
+fi
 shift 3
 case $1 in
   show)
@@ -56,4 +88,6 @@ echo "$1" >> actions
         finally:
             gtk.terminate()
     assert (d/'actions').read_text().split() == [
-        'daemon-reload', 'start', 'disable', 'enable', 'kill', 'stop', 'disable', 'link', 'start']
+        'daemon-reload', 'start', 'disable', 'enable', 'kill', 'stop', 'disable', 'link', 'start',
+        'terminal-enable', 'enable-linger', 'terminal-disable', 'disable-linger']
+    assert (d/'running').exists() and remote.exists() and (d/'afardesk/phone.ini').exists()

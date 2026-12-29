@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 @define-color paper #ffffff;
-@define-color canvas #f4f6fa;
+@define-color canvas #f3f6fb;
 @define-color ink #17253b;
 @define-color muted #65748c;
 @define-color edge #dfe5ee;
@@ -24,10 +24,12 @@ window.afardesk { background: @canvas; }
 .afardesk .landscape {
   border-radius: 17px 17px 0 0;
   background-color: #325b9f;
-  background-image: linear-gradient(to bottom, transparent 34%, rgba(6,18,45,0.24) 60%, rgba(4,17,48,0.86) 100%), url("resource:///org/afardesk/horizon.webp");
-  background-position: center; background-size: cover; background-repeat: no-repeat;
+  background-image: linear-gradient(to bottom, transparent 12%, rgba(6,18,45,0.26) 47%, rgba(4,17,48,0.88) 100%), url("resource:///org/afardesk/horizon.webp");
+  background-position: center 38%; background-size: cover; background-repeat: no-repeat;
   color: white;
 }
+.afardesk .section-title { font-weight: 700; font-size: 24px; letter-spacing: -0.45px; }
+.afardesk .device-title { font-size: 16px; font-weight: 600; }
 .afardesk .hostname { font-weight: 700; font-size: 25px; text-shadow: 0 1px 2px alpha(#001743,0.2); }
 .afardesk .system { font-size: 13px; color: #e4eeff; font-weight: 500; }
 .afardesk .heading, .desk-popover .heading { font-size: 17px; font-weight: 700; }
@@ -36,19 +38,23 @@ window.afardesk { background: @canvas; }
 .afardesk .desc { color: @muted; font-size: 12px; }
 .afardesk .foot { font-size: 13px; color: @muted; }
 .afardesk .glyph { color: @muted; }
-.afardesk .phone-icon { background: @pale; color: @accent; border-radius: 14px; min-width: 46px; min-height: 46px; }
+.afardesk .phone-icon, .afardesk .computer-icon, .afardesk .guest-icon {
+  background: @pale; color: @accent; border-radius: 14px; min-width: 46px; min-height: 46px;
+}
+.afardesk .phone-icon { background: @mint; color: @positive; }
+.afardesk .guest-icon { min-width: 38px; min-height: 38px; border-radius: 12px; }
 .afardesk .badge {
   font-size: 12px; font-weight: 600; color: @muted; background: @canvas;
   border-radius: 24px; padding: 4px 10px;
 }
 .afardesk .badge.running { background: @mint; color: @positive; }
+.afardesk .badge.device-count { background: @pale; color: @accent; padding: 4px 9px; }
 .afardesk .path {
-  font-size: 12px; font-weight: 600; color: #f5f8ff; background: alpha(#0c1b33,0.8);
-  border-radius: 16px; padding: 7px 12px;
+  font-size: 12px; font-weight: 600; color: @muted; background: @canvas;
+  border-radius: 20px; padding: 5px 10px;
 }
-.afardesk .path.direct { color: #97f6d1; }
-.afardesk .path.relay { color: #ffda95; }
-.afardesk .guide { background: @pale; color: @accent; border-radius: 11px; padding: 12px 6px; font-size: 13px; }
+.afardesk .path.direct { color: @positive; background: @mint; }
+.afardesk .path.relay { color: @accent; background: @pale; }
 .afardesk separator { background: @edge; min-height: 1px; }
 .afardesk button:not(.titlebutton), .desk-popover button {
   background: @paper; border: 1px solid @edge; border-radius: 10px; box-shadow: none;
@@ -79,3 +85,17 @@ window.afardesk { background: @canvas; }
 }
 .afardesk entry:focus, .desk-popover entry:focus { border-color: @accent; }
 .afardesk .qr { background-color: white; border: 1px solid @edge; border-radius: 12px; padding: 2px; }
+.afardesk button.empty-device {
+  background: alpha(@paper, .36); border: 1px dashed mix(@muted,@canvas,0.69);
+  border-radius: 18px; padding: 30px 10px;
+}
+.afardesk button.empty-device:hover { background: @pale; border-color: @accent; }
+.afardesk .empty-device .secondary { font-weight: 400; }
+.desk-popover button.choice { background: transparent; border-color: transparent; }
+.desk-popover button.choice:hover { background: @pale; color: @accent; }
+.afardesk button.icon:disabled { background: transparent; border-color: transparent; opacity: .44; }
+.afardesk button.blue:disabled { border-color: transparent; }
+.afardesk .empty-device .computer-icon { background: transparent; }
+.afardesk .check-code { background: @pale; color: @accent; font-size: 30px;
+  font-weight: bold; letter-spacing: 7px; border-radius: 12px; padding: 16px; }
+.afardesk scrolledwindow viewport { background: transparent; }
