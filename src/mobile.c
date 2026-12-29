@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "mobile.h"
 #include "afarnet.h"
+#include "frame-diff.h"
 #include "pairing.h"
 #include "keyboard.h"
 #include "x11-capture.h"
@@ -18,7 +19,6 @@
 #include <linux/input-event-codes.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
-#include <xxhash.h>
 #ifdef HAVE_SYSTEMD
 #include <systemd/sd-daemon.h>
 #endif
@@ -191,12 +191,44 @@ typedef struct {
     tjhandle encoder;
     unsigned char *jpeg;
     size_t size;
-    guint64 fingerprint;
+    FrameHistory history;
+    GByteArray *patches;
 } Frame;
 
-// BGRx is tightly packed on most desktops. Avoid both JPEG encoding and
-// a second copy of the previous image when a capture source repeats pixels.
-static int encode(Frame *out, GstSample *sample) {
+enum { MAX_FRAME_BYTES = 16 * 1024 * 1024 };
+
+// The high bit of the length identifies one atomic update. All integers
+// are big endian: signed dy (16), count (16), scroll bounds if dy != 0
+// (x, y, w, h, 16 each), then x (16), y (16), length (32) and JPEG data
+// per rectangle. Older viewers only get full JPEGs.
+static int compress_frame(Frame *out, Pixels pixels, int sample) {
+    FrameUpdate update = frame_changes(&out->history, pixels, sample);
+    if (!update.count) return 0;
+    gboolean full = update.count == 1 && update.rects[0].width == pixels.width &&
+                    update.rects[0].height == pixels.height;
+    g_byte_array_set_size(out->patches, 0);
+    if (!full) {
+        FrameRect r = update.scroll;
+        guint16 header[] = {GUINT16_TO_BE((guint16)update.dy), GUINT16_TO_BE(update.count),
+                            GUINT16_TO_BE(r.x), GUINT16_TO_BE(r.y),
+                            GUINT16_TO_BE(r.width), GUINT16_TO_BE(r.height)};
+        g_byte_array_append(out->patches, (guint8 *)header, update.dy ? sizeof header : 4);
+    }
+    for (int i = 0; i < update.count; i++) {
+        FrameRect r = update.rects[i];
+        const guint8 *data = pixels.data + (gssize)r.y * pixels.stride + 4 * r.x;
+        if (tj3Compress8(out->encoder, data, r.width, pixels.stride, r.height,
+                         TJPF_BGRX, &out->jpeg, &out->size) || out->size > MAX_FRAME_BYTES) return -1;
+        if (full) return (int)out->size;
+        guint32 header[] = {GUINT32_TO_BE(((guint32)r.x << 16) | r.y), GUINT32_TO_BE(out->size)};
+        if (out->patches->len + sizeof header + out->size > MAX_FRAME_BYTES) return -1;
+        g_byte_array_append(out->patches, (guint8 *)header, sizeof header);
+        g_byte_array_append(out->patches, out->jpeg, out->size);
+    }
+    return out->patches->len;
+}
+
+static int encode(Frame *out, GstSample *sample, int step) {
     GstVideoInfo info;
     GstVideoFrame frame;
     if (!gst_video_info_from_caps(&info, gst_sample_get_caps(sample)) ||
@@ -205,17 +237,9 @@ static int encode(Frame *out, GstSample *sample) {
         if (!mobile.release_capture) g_main_loop_quit(mobile.loop);
         return -1;
     }
-    const unsigned char *data = GST_VIDEO_FRAME_PLANE_DATA(&frame, 0);
-    int stride = GST_VIDEO_FRAME_PLANE_STRIDE(&frame, 0);
-    gboolean packed = stride == info.width * 4;
-    guint64 hash = packed ? XXH3_64bits(data, (size_t)stride * info.height) : 0;
-    int length = 0;
-    if (!out->jpeg || !packed || hash != out->fingerprint) {
-        int error = tj3Compress8(out->encoder, data, info.width, stride, info.height,
-                                 TJPF_BGRX, &out->jpeg, &out->size);
-        length = error || out->size > 16 * 1024 * 1024 ? -1 : (int)out->size;
-        out->fingerprint = hash;
-    }
+    Pixels pixels = {GST_VIDEO_FRAME_PLANE_DATA(&frame, 0), info.width, info.height,
+                     GST_VIDEO_FRAME_PLANE_STRIDE(&frame, 0)};
+    int length = pixels.stride < info.width * 4 ? -1 : compress_frame(out, pixels, step);
     gst_video_frame_unmap(&frame);
     return length;
 }
@@ -225,6 +249,8 @@ typedef struct {
     int fd, pending;
     gint64 next_frame, interactive_until;
     guint32 capabilities, announce;
+    int sample_step;
+    CaptureRate rate;
 } Stream;
 
 enum { PASTE = 0x08000000, SCROLL = 0x10000000, CAPABILITIES = 0x20000000, KEYBOARD = 0x40000000 };
@@ -246,7 +272,10 @@ static gboolean receive_request(Stream *stream, gboolean allow_input) {
     if (!request[0]) {
         // Keep the original keyboard handshake intact. Older viewers interpret
         // any extra capability bits as part of the JPEG length.
-        if (!allow_input && capture.tap && !memcmp(request, "\0KBD\1", 5)) {
+        if (!memcmp(request, "\0ROI", 4) && (request[4] == 1 || request[4] == 2 || request[4] == 4)) {
+            // View-only clients can also opt into partial JPEGs.
+            stream->sample_step = request[4];
+        } else if (!allow_input && capture.tap && !memcmp(request, "\0KBD\1", 5)) {
             stream->capabilities = CAPABILITIES | (capture.keyboard ? KEYBOARD : 0);
             stream->announce = stream->capabilities;
         } else if (allow_input && stream->capabilities && !memcmp(request, "\0EXT\1", 5)) {
@@ -283,14 +312,16 @@ static gboolean receive_request(Stream *stream, gboolean allow_input) {
     }
     g_main_context_invoke(NULL, dispatch, g_steal_pointer(&event));
     // Give the compositor a frame to repaint, then sample quickly during feedback.
-    stream->next_frame = g_get_monotonic_time() + 20000;
+    gint64 now = g_get_monotonic_time();
+    capture_rate(&stream->rate, capture.pipeline, now, TRUE);
+    stream->next_frame = now + 20000;
     stream->interactive_until = stream->next_frame + 120000;
     return TRUE;
 }
 
 // A slow receiver can fill the socket partway through a JPEG. Read input
 // between TLS-sized chunks, but finish this image before writing their replies.
-static gboolean send_jpeg(Stream *stream, const unsigned char *data, int size, gboolean allow_input) {
+static gboolean send_frame(Stream *stream, const unsigned char *data, int size, gboolean allow_input) {
     if (!allow_input || size <= 16384) return write_bytes(stream->channel, data, size);
     while (size && stream->pending < 16) {
         int ready = stream_ready(stream, G_IO_IN | G_IO_OUT, 15000);
@@ -309,6 +340,7 @@ static gboolean send_jpeg(Stream *stream, const unsigned char *data, int size, g
 static void stream_frames(BIO *channel, int fd, AfarNet *net) {
     Frame frame = {.encoder = tj3Init(TJINIT_COMPRESS)};
     if (!frame.encoder) return;
+    frame.patches = g_byte_array_new();
     tj3Set(frame.encoder, TJPARAM_SUBSAMP, TJSAMP_420);
     tj3Set(frame.encoder, TJPARAM_QUALITY, 72);
     tj3Set(frame.encoder, TJPARAM_FASTDCT, 1);
@@ -346,16 +378,23 @@ static void stream_frames(BIO *channel, int fd, AfarNet *net) {
             sample = gst_base_sink_get_last_sample(GST_BASE_SINK(capture.sink));
             if (!sample) break;
         }
-        int length = sample ? encode(&frame, sample) : 0;
+        int length = sample ? encode(&frame, sample, stream.sample_step) : 0;
         if (length < 0) break;
-        guint32 size = GUINT32_TO_BE((guint32)length | flags);
-        stream.next_frame = start + (start < stream.interactive_until ? 20000 : length ? 50000 : 80000);
+        gboolean partial = length && frame.patches->len;
+        guint32 size = GUINT32_TO_BE((guint32)length | flags | (partial ? 0x80000000u : 0));
+        capture_rate(&stream.rate, capture.pipeline, start, length > 0);
+        stream.next_frame = start + (start < stream.interactive_until ? 20000 :
+                                     stream.rate.idle ? 100000 : length ? 50000 : 80000);
         if (!write_bytes(channel, &size, sizeof size) ||
-            !send_jpeg(&stream, frame.jpeg, length, allow_input)) break;
+            !send_frame(&stream, partial ? frame.patches->data : frame.jpeg, length, allow_input)) break;
         allow_input = capture.tap != NULL;
     }
+    if (stream.rate.idle && !mobile.release_capture)
+        capture_rate(&stream.rate, capture.pipeline, g_get_monotonic_time(), TRUE);
     tj3Free(frame.jpeg);
     tj3Destroy(frame.encoder);
+    frame_history_clear(&frame.history);
+    g_byte_array_unref(frame.patches);
 }
 
 static void interrupt_socket(GCancellable *source G_GNUC_UNUSED, gpointer data) {
