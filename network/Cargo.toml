@@ -1,6 +1,6 @@
 [package]
 name = "afarnet"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 license = "GPL-2.0-or-later"
 publish = false
@@ -9,7 +9,9 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
+futures-util = "0.3"
 iroh = { version = "1.7", default-features = false, features = ["tls-ring"] }
+noq = { version = "1.7", default-features = false }
 tokio = { version = "1", features = ["io-util", "net", "rt-multi-thread", "time", "macros", "sync"] }
 
 [target.'cfg(target_os = "android")'.dependencies]

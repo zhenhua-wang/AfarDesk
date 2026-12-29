@@ -46,6 +46,7 @@ static void hex(const unsigned char *data, int count, char *out) {
 
 typedef struct {
     SSL_CTX *ctx;
+    AfarNet *net;
     char room[33], pin[65], token[65], invitation[65];
     const char *network_key;
     gint64 expires;
@@ -501,7 +502,7 @@ static void serve_automatic(Pairing *p) {
         stored = g_base64_encode(key, sizeof key);
         p->network_key = stored;
     }
-    AfarNet *host = afarnet_open(key, id);
+    AfarNet *host = p->net = afarnet_open(key, id, mobile.allow_relay);
     OPENSSL_cleanse(key, sizeof key);
     if (!host) return;
     hex(id, sizeof id, p->pin);

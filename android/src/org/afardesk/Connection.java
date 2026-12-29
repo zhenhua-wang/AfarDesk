@@ -17,10 +17,16 @@ final class Connection implements Closeable {
     }
 
     interface Automatic extends Closeable {
-        FileDescriptor connect(byte[] peer, int hint) throws IOException;
+        FileDescriptor connect(byte[] peer, int hint, boolean allowRelay) throws IOException;
+        int route();
     }
 
+    // Local native status only. No fields are added to saved profiles or JPEGs.
+    static final int CHECKING = 0, DIRECT = 1, RELAY = 2, NO_DIRECT = 3;
+    static final class RelayDisabled extends IOException {}
     private final Automatic automatic;
+    private final boolean allowRelay;
+    private boolean custom;
     private static final byte[] POLL = new byte[5];
     // Older desktops treat unknown probes as regular polls. Keep the first
     // handshake unchanged so their keyboard support remains available.
@@ -40,7 +46,12 @@ final class Connection implements Closeable {
     private OutputStream output;
     private byte[] jpeg = new byte[0];
 
-    Connection(Automatic link) { automatic = link; }
+    Connection(Automatic link, boolean allowRelay) {
+        this.automatic = link;
+        this.allowRelay = allowRelay;
+    }
+
+    int route() { return custom ? RELAY : automatic != null ? automatic.route() : CHECKING; }
 
     static boolean isInvitation(String value) {
         return value.startsWith("afar2|") || value.startsWith("afar3|");
@@ -78,12 +89,16 @@ final class Connection implements Closeable {
         byte[] pin = decodeKey(fields[last-1]);
         if (auto) {
             if (automatic == null || !fields[1].matches("[0-9]{1,2}")) throw new IOException("Invalid hint");
-            FileDescriptor fd = automatic.connect(pin, Integer.parseInt(fields[1]));
+            FileDescriptor fd = automatic.connect(pin, Integer.parseInt(fields[1]), allowRelay);
             input = new DataInputStream(new FileInputStream(fd));
             output = new FileOutputStream(fd);
             // AutoLink signals readiness only after authenticating the endpoint.
             if (input.readUnsignedByte() != 1) throw new IOException("Connection unavailable");
-        } else openRelay(fields, pin);
+        } else {
+            if (!allowRelay) throw new RelayDisabled();
+            openRelay(fields, pin);
+            custom = true;
+        }
         output.write(fields[last].getBytes(StandardCharsets.US_ASCII));
         if (isInvitation(credential)) saveProfile(fields, store);
         int mode = input.readUnsignedByte();

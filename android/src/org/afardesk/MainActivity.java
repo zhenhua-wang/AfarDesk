@@ -153,7 +153,8 @@ public class MainActivity extends Activity {
     void connect(String code) {
         if (session != null) return;
         boolean pairing = Connection.isInvitation(code);
-        session = new Connection(new AutoLink(this));
+        boolean allowRelay = hosts.allowRelay();
+        session = new Connection(new AutoLink(this), allowRelay);
         Connection link = session;
         show(HomeView.progress(ui, pairing ? null : hosts.name(code)));
         new Thread(() -> stream(link, code), "afardesk-stream").start();

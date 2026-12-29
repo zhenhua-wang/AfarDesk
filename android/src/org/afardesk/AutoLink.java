@@ -13,18 +13,22 @@ final class AutoLink implements Connection.Automatic {
     private final Context app;
     private ParcelFileDescriptor local;
     private boolean closed;
+    // Set by the native path watcher, including on a static desktop.
+    private volatile int route;
 
     AutoLink(Context context) { app = context.getApplicationContext(); }
 
-    private static native void forward(Context app, byte[] peer, int hint, int fd);
+    private native void forward(Context app, byte[] peer, int hint, int fd, boolean allowRelay);
 
-    @Override public synchronized FileDescriptor connect(byte[] peer, int hint) throws IOException {
+    @Override public int route() { return route; }
+
+    @Override public synchronized FileDescriptor connect(byte[] peer, int hint, boolean allowRelay) throws IOException {
         if (closed) throw new IOException("Disconnected");
         try { System.loadLibrary("afarnet"); }
         catch (UnsatisfiedLinkError e) { throw new IOException("Transport unavailable", e); }
         ParcelFileDescriptor[] pair = ParcelFileDescriptor.createSocketPair();
         local = pair[0];
-        new Thread(() -> forward(app, peer, hint, pair[1].detachFd()), "afardesk-iroh").start();
+        new Thread(() -> forward(app, peer, hint, pair[1].detachFd(), allowRelay), "afardesk-iroh").start();
         return local.getFileDescriptor();
     }
 

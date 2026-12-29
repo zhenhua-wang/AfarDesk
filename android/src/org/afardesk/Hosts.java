@@ -20,6 +20,9 @@ final class Hosts {
         store = context.getSharedPreferences("paired_hosts", Context.MODE_PRIVATE);
     }
 
+    boolean allowRelay() { return store.getBoolean("allow_relay", false); }
+    void setAllowRelay(boolean allow) { store.edit().putBoolean("allow_relay", allow).apply(); }
+
     private static synchronized SecretKey key() throws Exception {
         KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
         ks.load(null);

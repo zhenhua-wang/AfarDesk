@@ -37,10 +37,18 @@ public class Phone {
         Path saved = Path.of(args[2]);
         boolean reconnect = args[1].equals("resume") || args[1].equals("revoked");
         String value = reconnect ? Files.readString(saved) : scan(args);
+        try (Connection strict = new Connection(null, false)) {
+            try {
+                strict.open(value, null);
+                throw new AssertionError("Custom relay bypassed direct-only policy");
+            } catch (Connection.RelayDisabled expected) {
+                if (strict.route() != Connection.CHECKING) throw new AssertionError("Reported blocked relay as connected");
+            }
+        }
         String[] fields = value.split("[|]");
         if (args[1].equals("pin")) fields[3] = "0".repeat(64);
         if (args[1].equals("token")) fields[4] = "0".repeat(64);
-        try (Connection link = new Connection(null)) {
+        try (Connection link = new Connection(null, true)) {
             try {
                 boolean control = link.open(String.join("|", fields), (profile, hostname) -> {
                     if (args[1].equals("save-failed")) throw new IOException("Storage failure");
@@ -50,6 +58,7 @@ public class Phone {
                     Files.writeString(saved, profile);
                 });
                 if (control) throw new AssertionError("Unexpected control");
+                if (link.route() != Connection.RELAY) throw new AssertionError("Missing custom relay label");
             } catch (IOException e) {
                 if (args[1].equals("pin") && e instanceof SSLException) return;
                 if (args[1].matches("token|replay|revoked|save-failed")) return;

@@ -9,6 +9,7 @@ typedef struct _GstAppSink GstAppSink;
 typedef struct {
     GKeyFile *file;
     const char *relay;
+    gboolean allow_relay;
     GMainLoop *loop;
     GSourceFunc request_capture;
     void (*release_capture)(void);

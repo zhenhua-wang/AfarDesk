@@ -8,15 +8,20 @@ import java.util.concurrent.FutureTask;
 public final class TouchTest {
     public static void main(String[] args) throws Exception {
         Connection.Automatic transport = new Connection.Automatic() {
-            public FileDescriptor connect(byte[] peer, int hint) { return FileDescriptor.in; }
+            public FileDescriptor connect(byte[] peer, int hint, boolean allowRelay) {
+                if (allowRelay) throw new AssertionError("Unexpected relay permission");
+                return FileDescriptor.in;
+            }
+            public int route() { return Connection.DIRECT; }
             public void close() {}
         };
         String key = "0".repeat(64);
-        try (Connection link = new Connection(transport)) {
+        try (Connection link = new Connection(transport, false)) {
             int flags = Integer.parseInt(args[0]);
             boolean keyboard = (flags & 0x40000000) != 0;
             boolean scroll = Boolean.parseBoolean(args[1]);
             boolean control = link.open("saved3|1|" + key + "|" + key, null);
+            if (link.route() != Connection.DIRECT) throw new AssertionError("Direct path not reported");
             if (link.readFrame() != 1 || link.jpeg()[0] != 42) throw new AssertionError("First frame");
             if (link.scroll(.5f, .5f, true)) throw new AssertionError("Scroll before negotiation");
             if (flags != 0 && link.readFrame() != 0) throw new AssertionError("Probe reply");
