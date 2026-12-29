@@ -132,6 +132,10 @@ static void device_card(Desktop *ui, GtkWidget *parent) {
     ui->device = pack(card, column(0), TRUE);
     GtkWidget *sky = pack(ui->device, style(column(0), "landscape"), TRUE);
     gtk_widget_set_size_request(sky, -1, 186);
+    ui->path = pack(sky, label("", "path"), FALSE);
+    gtk_widget_set_halign(ui->path, GTK_ALIGN_START);
+    gtk_widget_set_margin_top(ui->path, 18);
+    gtk_widget_set_margin_start(ui->path, 18);
     GtkWidget *caption = pack(sky, column(4), TRUE);
     gtk_widget_set_valign(caption, GTK_ALIGN_END);
     inset(caption, 23, 22);
@@ -211,6 +215,11 @@ static void settings(Desktop *ui, GtkWidget *parent) {
     divider(content);
     ui->remember = setting_switch(setting(content, "security-high-symbolic", "记住共享授权",
         "允许已配对的手机再次连接"), "记住共享授权");
+    ui->direct_row = pack(content, column(0), FALSE);
+    divider(ui->direct_row);
+    ui->direct = setting_switch(setting(ui->direct_row, "network-transmit-receive-symbolic",
+        "仅 P2P 直连", "不通过中继传输画面和操作"), "仅 P2P 直连");
+    gtk_switch_set_active(GTK_SWITCH(ui->direct), TRUE);
     divider(content);
     GtkWidget *line = setting(content, "network-workgroup-symbolic", "连接方式", NULL);
     ui->transport = pack(line, gtk_combo_box_text_new(), FALSE);
@@ -222,6 +231,19 @@ static void settings(Desktop *ui, GtkWidget *parent) {
     ui->relay = pack(content, gtk_entry_new(), FALSE);
     gtk_entry_set_placeholder_text(GTK_ENTRY(ui->relay), "中继地址，例如 relay.example.org:8443");
     gtk_widget_set_margin_bottom(ui->relay, 9);
+}
+
+void desktop_path(Desktop *ui, SessionPath path, gboolean waiting) {
+    GtkStyleContext *style = gtk_widget_get_style_context(ui->path);
+    gtk_style_context_remove_class(style, "direct");
+    gtk_style_context_remove_class(style, "relay");
+    if (path == PATH_DIRECT) gtk_style_context_add_class(style, "direct");
+    if (path == PATH_RELAY) gtk_style_context_add_class(style, "relay");
+    gtk_label_set_text(GTK_LABEL(ui->path),
+        path == PATH_DIRECT ? "●  P2P 直连  ·  端到端加密" :
+        path == PATH_RELAY ? "●  中继连接  ·  端到端加密" :
+        path == PATH_UNKNOWN ? "●  已连接  ·  路径待确认" : "○  等待连接");
+    gtk_widget_set_visible(ui->path, waiting || path != PATH_IDLE);
 }
 
 void desktop_badge(Desktop *ui, const char *text, gboolean active) {

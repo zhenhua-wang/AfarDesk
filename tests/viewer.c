@@ -14,6 +14,14 @@ static gboolean check_service(gpointer unused G_GNUC_UNUSED) {
     switch (step++) {
     case 0:
         g_assert_true(paired && can_restore && service.enabled && !service.running);
+        g_assert_true(checked(ui.direct));
+        g_assert_false(gtk_widget_get_visible(ui.path));
+        gtk_switch_set_active(GTK_SWITCH(ui.direct), FALSE);
+        read_pairing(TRUE);
+        g_assert_false(checked(ui.direct));
+        gtk_switch_set_active(GTK_SWITCH(ui.direct), TRUE);
+        read_pairing(TRUE);
+        g_assert_true(checked(ui.direct) && can_restore);
         g_assert_true(gtk_widget_get_sensitive(ui.service_btn));
         g_assert_true(gtk_widget_get_visible(ui.paste_row));
         g_assert_false(checked(ui.paste));
@@ -24,6 +32,9 @@ static gboolean check_service(gpointer unused G_GNUC_UNUSED) {
         break;
     case 1:
         g_assert_true(service.running && checked(ui.login));
+        g_assert_false(gtk_widget_get_sensitive(ui.direct));
+        g_assert_true(gtk_widget_get_visible(ui.path));
+        g_assert_nonnull(strstr(gtk_label_get_text(GTK_LABEL(ui.path)), "等待连接"));
         g_assert_false(gtk_widget_get_sensitive(ui.forget));
         g_assert_false(gtk_widget_get_sensitive(ui.allow));
         g_assert_false(gtk_widget_get_sensitive(ui.paste));
@@ -35,30 +46,47 @@ static gboolean check_service(gpointer unused G_GNUC_UNUSED) {
         break;
     case 3:
         g_assert_true(service.enabled);
-        g_assert_true(g_file_set_contents("connected", "", 0, NULL));
+        g_assert_true(g_file_set_contents("connected", "direct", -1, NULL));
         gtk_button_clicked(GTK_BUTTON(ui.refresh));
         break;
     case 4:
-        if (!service.connected) { step--; break; }
+        if (service.path == PATH_IDLE) { step--; break; }
+        g_assert_true(service.path == PATH_DIRECT);
+        g_assert_nonnull(strstr(gtk_label_get_text(GTK_LABEL(ui.path)), "P2P 直连"));
+        g_assert_true(g_file_set_contents("connected", "relay", -1, NULL));
+        gtk_button_clicked(GTK_BUTTON(ui.refresh));
+        break;
+    case 5:
+        if (service.path != PATH_RELAY) { step--; break; }
+        g_assert_nonnull(strstr(gtk_label_get_text(GTK_LABEL(ui.path)), "中继连接"));
         g_assert_true(gtk_widget_get_visible(ui.share));
         gtk_button_clicked(GTK_BUTTON(ui.share));
         break;
-    case 5:
-        g_assert_true(service.running && !service.connected);
+    case 6:
+        g_assert_true(service.running && service.path == PATH_IDLE);
+        g_assert_nonnull(strstr(gtk_label_get_text(GTK_LABEL(ui.path)), "等待连接"));
         g_assert_false(gtk_widget_get_visible(ui.share));
         gtk_button_clicked(GTK_BUTTON(ui.service_btn));
         break;
-    case 6:
+    case 7:
         g_assert_true(!service.running && service.enabled);
         g_assert_true(gtk_widget_get_sensitive(ui.allow));
         gtk_switch_set_active(GTK_SWITCH(ui.login), FALSE);
         break;
-    case 7:
+    case 8:
         g_assert_false(service.installed);
         gtk_button_clicked(GTK_BUTTON(ui.service_btn));
         break;
-    case 8:
+    case 9:
         g_assert_true(service.running && !service.enabled);
+        g_assert_true(g_file_set_contents("connected", "paired", -1, NULL));
+        gtk_button_clicked(GTK_BUTTON(ui.refresh));
+        break;
+    case 10:
+        if (service.path == PATH_IDLE) { step--; break; }
+        g_assert_true(service.path == PATH_UNKNOWN);
+        g_assert_nonnull(strstr(gtk_label_get_text(GTK_LABEL(ui.path)), "路径待确认"));
+        g_assert_nonnull(strstr(gtk_label_get_text(GTK_LABEL(ui.status)), "重启后台服务"));
         gtk_main_quit();
         return G_SOURCE_REMOVE;
     }
@@ -68,6 +96,9 @@ static gboolean check_service(gpointer unused G_GNUC_UNUSED) {
 static gboolean check_portal_error(gpointer unused G_GNUC_UNUSED) {
     if (!started_test) {
         g_assert_cmpint(route(), ==, CUSTOM);
+        g_assert_true(checked(ui.direct));
+        g_assert_false(gtk_widget_get_sensitive(ui.share));
+        gtk_switch_set_active(GTK_SWITCH(ui.direct), FALSE);
         started_test = TRUE;
         gtk_button_clicked(GTK_BUTTON(ui.share));
         g_assert_nonnull(host);
@@ -80,16 +111,25 @@ static gboolean check_portal_error(gpointer unused G_GNUC_UNUSED) {
 }
 
 static gboolean check_pairing(gpointer unused G_GNUC_UNUSED) {
+    static gboolean changed_policy;
+    if (stopping) return G_SOURCE_CONTINUE;
     if (!started_test) {
         g_assert_nonnull(host);
         g_assert_true(offering);
         g_assert_cmpint(route(), ==, AUTOMATIC);
+        g_assert_cmpint(checked(ui.direct), ==, !changed_policy);
         g_assert_false(gtk_widget_get_visible(ui.relay));
         g_assert_false(checked(ui.allow));
         g_assert_false(gtk_widget_get_visible(ui.paste_row));
         g_assert_false(checked(ui.remember));
         if (!gtk_widget_get_visible(ui.qr_image)) return G_SOURCE_CONTINUE;
         g_assert_nonnull(gtk_image_get_pixbuf(GTK_IMAGE(ui.qr_image)));
+        if (!changed_policy) {
+            changed_policy = TRUE;
+            gtk_switch_set_active(GTK_SWITCH(ui.direct), FALSE);
+            g_assert_true(stopping);
+            return G_SOURCE_CONTINUE;
+        }
         started_test = TRUE;
         gtk_combo_box_set_active(GTK_COMBO_BOX(ui.transport), CUSTOM);
     }

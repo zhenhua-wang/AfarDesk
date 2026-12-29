@@ -27,7 +27,7 @@ case $1 in
     if test -f loaded; then echo LoadState=loaded; else echo LoadState=not-found; fi
     if test -f enabled; then echo UnitFileState=enabled; else echo UnitFileState=disabled; fi
     if test -f running; then echo ActiveState=active; else echo ActiveState=inactive; fi
-    if test -f connected; then echo 'StatusText=AfarDesk paired'; fi
+    if test -f connected; then echo "StatusText=AfarDesk $(cat connected)"; fi
     if test -f stale; then echo NeedDaemonReload=yes; fi
     exit 0 ;;
   start) test -f loaded; test ! -f stale; touch running ;;

@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory() as tmp:
     refused()  # No pairing. A service must never create a QR invitation.
     refused(2, '--control')
     def authorize(address):
-        return subprocess.run([sys.argv[1], '--relay', address, '--authorize'],
+        return subprocess.run([sys.argv[1], '--relay', address, '--allow-relay', '--authorize'],
                               capture_output=True, timeout=5)
 
     assert authorize('127.0.0.1:1').returncode == 4
@@ -58,7 +58,10 @@ with tempfile.TemporaryDirectory() as tmp:
 
     with process(sys.executable, root/'relay/relay.py', '--port', '0') as relay:
         address = '127.0.0.1:' + relay.stdout.readline().strip()
-        cmd = [sys.argv[1], '--relay', address, '--demo']
+        # A relay address alone is not consent to forward a desktop.
+        base = [sys.argv[1], '--relay', address]
+        assert subprocess.run([*base, '--demo'], capture_output=True, timeout=5).returncode == 16
+        cmd = [*base, '--allow-relay', '--demo']
         for case in ['pin', 'token', 'save-failed', 'ok']:
             with process(*cmd) as host:
                 qr = host.stdout.readline()
@@ -69,7 +72,7 @@ with tempfile.TemporaryDirectory() as tmp:
                     assert host.stdout.readline().strip() == 'failed'
                     assert not config.exists()
                     continue
-                assert host.stdout.readline().strip() == 'paired'
+                assert host.stdout.readline().strip() == 'relay'
                 assert config.stat().st_mode & 0o777 == 0o600
                 assert qr.strip().split('|')[-1] not in config.read_text()
                 assert host.stdout.readline().strip() == 'waiting'
@@ -77,11 +80,17 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert host.stdout.readline().strip() == 'retrying'
                 assert host.stdout.readline().strip() == 'waiting'
                 phone('resume')
-                assert host.stdout.readline().strip() == 'paired'
+                assert host.stdout.readline().strip() == 'relay'
         refused()  # Paired, but no permission to resume.
         grant = authorize(address)
         assert grant.returncode == 0 and not grant.stdout
         assert 'control=false' in config.read_text()
+        approved = config.read_text()
+        assert 'allow-relay=true' in approved
+        # An earlier custom profile can be kept but must not relay by default.
+        config.write_text(approved.replace('allow-relay=true', ''))
+        refused(16)
+        config.write_text(approved)
         refused(AFARDESK_RELAY='auto')
         refused(XDG_SESSION_TYPE='wayland')
         # With no DISPLAY the service can still wait and reject a stale code.
@@ -96,7 +105,7 @@ with tempfile.TemporaryDirectory() as tmp:
             while host.stdout.readline().strip() == 'retrying':
                 pass
             phone('resume')
-            assert host.stdout.readline().strip() == 'paired'
+            assert host.stdout.readline().strip() == 'relay'
         config.unlink()
         with process(*cmd) as host:
             assert host.stdout.readline().startswith('afar2|')

@@ -6,12 +6,16 @@ typedef enum {
     SERVICE_CHECK, SERVICE_START, SERVICE_STOP, SERVICE_ENABLE, SERVICE_DISABLE, SERVICE_DISCONNECT
 } ServiceAction;
 
+typedef enum { PATH_IDLE, PATH_UNKNOWN, PATH_DIRECT, PATH_RELAY } SessionPath;
+
 typedef struct {
-    gboolean available, installed, enabled, running, failed, connected, retrying, needs_reload;
+    gboolean available, installed, enabled, running, failed, retrying, needs_reload;
+    SessionPath path;
     int exit_code;
 } ServiceInfo;
 
 typedef void (*ServiceChanged)(ServiceInfo info, gboolean action_failed);
+SessionPath session_path(const char *event);
 void service_watch(ServiceChanged changed);
 void service_refresh(void);
 void service_request(ServiceAction action);

@@ -21,6 +21,8 @@ static void permissions(void) {
     g_setenv("XDG_SESSION_TYPE", "x11", TRUE);
     g_unsetenv("WAYLAND_DISPLAY");
     g_assert_false(pairing_auto(file, relay));
+    g_assert_false(pairing_allows_relay(file));
+    g_assert_false(pairing_set_relay(TRUE));
     g_assert_false(pairing_set_paste(TRUE));
     g_assert_cmpint(pairing_acquire(file, relay, RESUME, FALSE), ==, -1);
     int lock = pairing_acquire(file, relay, REMEMBER, FALSE);
@@ -31,13 +33,27 @@ static void permissions(void) {
     g_assert_false(g_key_file_has_group(empty, "auto"));
 
     g_key_file_set_string(file, "pair", "relay", relay);
+    g_key_file_set_string(file, "pair", "token", "synthetic-token");
     g_assert_true(pairing_save(file));
     g_assert_false(pairing_set_paste(TRUE));
+    g_assert_false(pairing_set_relay(TRUE));
     g_assert_false(pairing_forget(TRUE));
     g_assert_false(pairing_forget(FALSE));
     close(lock);
     g_assert_true(pairing_set_paste(TRUE));
     g_autoptr(GKeyFile) saved = pairing_load();
+    g_assert_false(pairing_allows_relay(saved));
+    g_assert_true(pairing_set_relay(TRUE));
+    g_autoptr(GKeyFile) opt_in = pairing_load();
+    g_assert_true(pairing_allows_relay(opt_in));
+    g_assert_true(pairing_auto(opt_in, relay));
+    g_assert_true(pairing_set_relay(FALSE));
+    g_autoptr(GKeyFile) direct = pairing_load();
+    g_assert_false(pairing_allows_relay(direct));
+    g_autofree char *original = g_key_file_get_string(direct, "pair", "token", NULL);
+    g_assert_cmpstr(original, ==, "synthetic-token");
+    g_key_file_set_string(direct, "pair", "allow-relay", "invalid");
+    g_assert_false(pairing_allows_relay(direct));
     g_assert_true(g_key_file_get_boolean(saved, "pair", "paste", NULL));
     g_assert_true(pairing_set_paste(FALSE));
     g_assert_true(pairing_auto(saved, relay));

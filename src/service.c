@@ -15,6 +15,13 @@ static guint refresh_id;
 static ServiceAction pending;
 static GDBusConnection *session_bus;
 
+SessionPath session_path(const char *event) {
+    if (!strcmp(event, "direct")) return PATH_DIRECT;
+    if (!strcmp(event, "relay")) return PATH_RELAY;
+    if (!strcmp(event, "paired")) return PATH_UNKNOWN;
+    return PATH_IDLE;
+}
+
 static ServiceInfo parse_status(const char *output) {
     ServiceInfo state = {0};
     g_auto(GStrv) lines = g_strsplit(output, "\n", -1);
@@ -29,9 +36,10 @@ static ServiceInfo parse_status(const char *output) {
             state.running = !strcmp(value, "active") || !strcmp(value, "activating") ||
                             !strcmp(value, "reloading") || !strcmp(value, "deactivating");
             state.failed = !strcmp(value, "failed");
-        } else if (g_str_has_prefix(*line, "StatusText=")) {
-            state.connected = !strcmp(value, "AfarDesk paired");
-            state.retrying = !strcmp(value, "AfarDesk retrying");
+        } else if (g_str_has_prefix(*line, "StatusText=AfarDesk ")) {
+            const char *event = value + strlen("AfarDesk ");
+            state.path = session_path(event);
+            state.retrying = !strcmp(event, "retrying");
         } else if (g_str_has_prefix(*line, "NeedDaemonReload="))
             state.needs_reload = !strcmp(value, "yes");
         else if (g_str_has_prefix(*line, "UnitFileState="))
@@ -105,7 +113,7 @@ void service_request(ServiceAction action) {
     case SERVICE_ENABLE: run("enable", local_unit ?: UNIT, NULL); break;
     case SERVICE_DISABLE: run("disable", UNIT, NULL); break;
     case SERVICE_DISCONNECT:
-        if (info.running && info.connected) run("kill", UNIT, "--signal=SIGUSR1");
+        if (info.running && info.path != PATH_IDLE) run("kill", UNIT, "--signal=SIGUSR1");
         else service_refresh();
         break;
     }

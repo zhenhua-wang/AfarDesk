@@ -42,6 +42,12 @@ window.afardesk { background: @canvas; }
   border-radius: 24px; padding: 4px 10px;
 }
 .afardesk .badge.running { background: @mint; color: @positive; }
+.afardesk .path {
+  font-size: 12px; font-weight: 600; color: #f5f8ff; background: alpha(#0c1b33,0.8);
+  border-radius: 16px; padding: 7px 12px;
+}
+.afardesk .path.direct { color: #97f6d1; }
+.afardesk .path.relay { color: #ffda95; }
 .afardesk .guide { background: @pale; color: @accent; border-radius: 11px; padding: 12px 6px; font-size: 13px; }
 .afardesk separator { background: @edge; min-height: 1px; }
 .afardesk button:not(.titlebutton), .desk-popover button {

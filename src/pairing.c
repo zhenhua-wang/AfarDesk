@@ -52,17 +52,30 @@ gboolean pairing_save(GKeyFile *file) {
 
 // This is a local preference for one paired phone. The host holds the lock
 // while sharing, so the setting cannot change underneath an active session.
-gboolean pairing_set_paste(gboolean enabled) {
+static gboolean set_preference(const char *name, gboolean enabled) {
     int fd = pairing_lock();
     if (fd < 0) return FALSE;
     g_autoptr(GKeyFile) file = pairing_load();
     gboolean ok = g_key_file_has_group(file, "pair");
     if (ok) {
-        g_key_file_set_boolean(file, "pair", "paste", enabled);
+        g_key_file_set_boolean(file, "pair", name, enabled);
         ok = pairing_save(file);
     }
     close(fd);
     return ok;
+}
+
+gboolean pairing_set_paste(gboolean enabled) {
+    return set_preference("paste", enabled);
+}
+
+// Missing (including pre-upgrade pairings) or malformed means direct only.
+gboolean pairing_allows_relay(GKeyFile *file) {
+    return g_key_file_get_boolean(file, "pair", "allow-relay", NULL);
+}
+
+gboolean pairing_set_relay(gboolean enabled) {
+    return set_preference("allow-relay", enabled);
 }
 
 gboolean pairing_forget(gboolean revoke) {

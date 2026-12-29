@@ -18,5 +18,6 @@ typedef enum {
     HOST_NETWORK = 12, // Retried by afardesk.service
     HOST_PAIRING,
     HOST_NO_RESTORE,
-    HOST_KEYBOARD
+    HOST_KEYBOARD,
+    HOST_DIRECT_ONLY
 } HostStatus;

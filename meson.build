@@ -1,4 +1,4 @@
-project('afardesk', 'c', version: '0.3.1', license: 'GPL-2.0-or-later',
+project('afardesk', 'c', version: '0.4.0', license: 'GPL-2.0-or-later',
   default_options: ['c_std=gnu11', 'warning_level=2'])
 gtk = dependency('gtk+-3.0', version: '>=3.24')
 qr = dependency('libqrencode')

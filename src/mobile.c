@@ -305,7 +305,7 @@ static gboolean send_jpeg(Stream *stream, const unsigned char *data, int size, g
     return write_bytes(stream->channel, data, size);
 }
 
-static void stream_frames(BIO *channel, int fd) {
+static void stream_frames(BIO *channel, int fd, AfarNet *net) {
     Frame frame = {.encoder = tj3Init(TJINIT_COMPRESS)};
     if (!frame.encoder) return;
     tj3Set(frame.encoder, TJPARAM_SUBSAMP, TJSAMP_420);
@@ -315,7 +315,18 @@ static void stream_frames(BIO *channel, int fd) {
     // X11 stops reading the screen entirely while the phone is disconnected.
     if (capture.pipeline) gst_element_set_state(capture.pipeline, GST_STATE_PLAYING);
     gboolean allow_input = FALSE;
+    int last_route = -1;
     while (stream.pending || receive_request(&stream, allow_input)) {
+        // Polls continue even on a static screen. Only publish changes, and
+        // never advertise a connected device before credential validation.
+        if (net) {
+            int route = afarnet_route(net);
+            if (route == AFAR_NO_DIRECT) break;
+            if (last_route != route) {
+                last_route = route;
+                report(route == AFAR_DIRECT ? "direct" : route == AFAR_RELAY ? "relay" : "paired");
+            }
+        }
         stream.pending--;
         guint32 flags = stream.announce;
         stream.announce = 0;
@@ -415,6 +426,7 @@ static gboolean authenticate_phone(Pairing *p, BIO *channel, int fd) {
             g_key_file_set_string(mobile.file, "pair", "token", p->token);
             g_key_file_set_string(mobile.file, "pair", "relay", AUTO_RELAY);
         }
+        g_key_file_set_boolean(mobile.file, "pair", "allow-relay", mobile.allow_relay);
         if (!pairing_save(mobile.file)) {
             p->failure = HOST_CONFIG;
             return FALSE;
@@ -423,9 +435,9 @@ static gboolean authenticate_phone(Pairing *p, BIO *channel, int fd) {
         p->expires = 0;
         p->failure = HOST_NETWORK;
     }
-    report("paired");
+    if (!p->net) report("relay");
     unsigned char mode = capture.tap != NULL;
-    if (write_bytes(channel, &mode, 1)) stream_frames(channel, fd);
+    if (write_bytes(channel, &mode, 1)) stream_frames(channel, fd, p->net);
     if (mobile.release_capture) change_capture(release_capture, -1);
     else g_main_context_invoke(NULL, reset_input, NULL);
     return TRUE;

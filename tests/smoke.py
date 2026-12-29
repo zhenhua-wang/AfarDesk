@@ -47,8 +47,12 @@ with tempfile.TemporaryDirectory() as tmp:
             probe = shutil.copy(sys.argv[2], Path(tmp, "viewer-test"))
             offer = Path(tmp, "afardesk-host")
             offer.write_text("""#!/usr/bin/env python3
-import signal, sys
-assert sys.argv[1:] == ['--relay', 'auto', '--offer']
+import os, signal, sys
+from pathlib import Path
+first = Path(os.environ['XDG_CONFIG_HOME'], 'first-offer')
+flags = ['--allow-relay'] if first.exists() else []
+assert sys.argv[1:] == ['--relay', 'auto', *flags, '--offer']
+first.touch()
 print('afar3|1|' + 'a' * 64 + '|' + 'b' * 64, flush=True)
 signal.pause()
 """)

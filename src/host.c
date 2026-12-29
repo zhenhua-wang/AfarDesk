@@ -39,7 +39,7 @@ static int buttons;
 static rfbClientPtr authenticated;
 static GHashTable *keys;
 static gboolean control, demo, offer, service, ending, authorize_only, renew_keyboard;
-static gboolean paste;
+static gboolean paste, allow_relay;
 static HostStatus failure;
 static gint64 deadline;
 
@@ -556,6 +556,10 @@ static gboolean parse_options(int argc, char **argv) {
         relay = argv[++i];
         if (!valid_relay(relay)) return FALSE;
         i++;
+        if (i < argc && !strcmp(argv[i], "--allow-relay")) {
+            allow_relay = TRUE;
+            i++;
+        }
         if (i < argc && !strcmp(argv[i], "--offer")) { offer = TRUE; i++; }
         else if (i < argc && (!strcmp(argv[i], "--authorize") || !strcmp(argv[i], "--authorize-keyboard"))) {
             renew_keyboard = !strcmp(argv[i], "--authorize-keyboard");
@@ -603,6 +607,11 @@ int main(int argc, char **argv) {
             g_printerr("Cannot open pairing or resume this permission\n");
             return HOST_CONFIG;
         }
+        if (service) allow_relay = pairing_allows_relay(phone);
+        if (!allow_relay && strcmp(relay, AUTO_RELAY)) {
+            g_printerr("AfarDesk: a custom TCP relay requires explicit relay permission\n");
+            return HOST_DIRECT_ONLY;
+        }
     }
     if (authorize_only && !g_key_file_has_group(phone, "pair")) return HOST_CONFIG;
     loop = g_main_loop_new(NULL, FALSE);
@@ -614,6 +623,7 @@ int main(int argc, char **argv) {
                                     !g_key_file_has_group(phone, "pair"));
     if (offer && !pending) return HOST_USAGE;
     if (relay && !authorize_only) mobile_start((Mobile){.file = phone, .relay = relay, .loop = loop,
+        .allow_relay = allow_relay,
         .request_capture = pending ? request_capture : NULL,
         .release_capture = service ? release_capture : NULL});
     if (!pending) begin_capture();

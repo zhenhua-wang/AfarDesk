@@ -19,6 +19,8 @@ static GSubprocess *host, *ssh;
 static gboolean mobile, offering, paired, can_restore;
 static gboolean stopping, closing, connected, checked_service, syncing;
 static gboolean handoff, authorizing;
+static gboolean refresh_offer;
+static SessionPath temporary_path;
 
 static void toggle_host(void);
 static void start_host(Launch mode);
@@ -56,6 +58,7 @@ static void read_pairing(gboolean restore_options) {
     g_autoptr(GKeyFile) file = pairing_load();
     paired = g_key_file_has_group(file, "pair");
     set_checked(ui.paste, g_key_file_get_boolean(file, "pair", "paste", NULL));
+    if (paired) set_checked(ui.direct, !pairing_allows_relay(file));
     can_restore = pairing_auto(file, server_address());
     if (restore_options && can_restore) {
         set_checked(ui.remember, TRUE);
@@ -73,10 +76,11 @@ static const char *host_message(int code) {
     case HOST_PERMISSION: return "未授权屏幕共享。请重试并选择要共享的显示器。";
     case HOST_CONTROL: return "无法控制鼠标，请检查系统授权或关闭「允许远程控制」。";
     case HOST_KEYBOARD: return "系统未授予键盘权限。可继续使用原有的共享授权。";
+    case HOST_DIRECT_ONLY: return "自建中继无法直连。要使用中继，请在两端关闭「仅 P2P 直连」。";
     case HOST_CAPTURE: return "无法获取画面，请检查 PipeWire 和 GStreamer。";
     case HOST_RESOLUTION: return "屏幕分辨率已更改或过高，请重新开启共享。";
     case HOST_PORT: return "本地端口 5908 正被占用，请先关闭其他共享程序。";
-    case HOST_NETWORK: return "暂时无法连接中继，请检查网络后重试。";
+    case HOST_NETWORK: return "暂时无法建立连接，请检查网络后重试。";
     case HOST_PAIRING: return "配对未完成，请让手机保持连接并扫描新二维码。";
     case HOST_NO_RESTORE: return "系统未保存共享授权，仍可使用临时共享。";
     default: return "共享进程意外退出，请重试。";
@@ -85,11 +89,15 @@ static const char *host_message(int code) {
 
 static void render(void) {
     gboolean running = service.running;
-    gboolean in_call = running && service.connected;
+    gboolean in_call = running && service.path != PATH_IDLE;
     gboolean busy = action != SERVICE_CHECK || handoff || authorizing;
     gboolean editable = !busy && !running && (!host || offering);
     gboolean qr = gtk_widget_get_visible(ui.qr_image);
     gboolean ssh_mode = route() == SSH;
+    gboolean blocked = route() == CUSTOM && checked(ui.direct);
+    SessionPath path = running ? service.path : temporary_path;
+    desktop_path(&ui, path, (running && !service.retrying) ||
+                 (host && mobile && !offering && !authorizing && paired));
     gboolean available = checked_service && service.available;
     const char *badge = !checked_service ? "检测中" : !available ? "不可用" : busy ? "处理中" :
                         running ? "运行中" : service.failed ? "启动失败" : "未启动";
@@ -98,6 +106,7 @@ static void render(void) {
         in_call ? "正在向已配对的手机共享桌面。" :
         running && service.retrying ? "正在重新连接中继，请检查网络。" :
         running ? "关闭窗口后，已配对的手机仍可连接。" :
+        blocked ? "自建中继需要在两端关闭「仅 P2P 直连」。" :
         !paired ? "完成手机配对后，即可在后台等待连接。" :
         ssh_mode ? "选择手机连接方式后可开启后台服务。" :
         !can_restore ? "开启时需要先保存一次共享授权。" :
@@ -107,24 +116,25 @@ static void render(void) {
     gtk_button_set_label(GTK_BUTTON(ui.service_btn), busy ? "处理中…" : running ? "停止服务" :
                          (paired && !can_restore && !ssh_mode) ? "授权并开启" : "开启服务");
     gtk_widget_set_sensitive(ui.service_btn, available && !busy && !stopping &&
-        (running || (paired && !ssh_mode && (!host || mobile))));
+        (running || (paired && !ssh_mode && !blocked && (!host || mobile))));
     gtk_widget_set_sensitive(ui.refresh, !busy);
     set_checked(ui.login, action == SERVICE_ENABLE || (action != SERVICE_DISABLE && service.enabled));
-    gtk_widget_set_sensitive(ui.login, available && !busy && (service.enabled || can_restore));
+    gtk_widget_set_sensitive(ui.login, available && !busy && (service.enabled || (can_restore && !blocked)));
     gtk_widget_set_tooltip_text(ui.login, can_restore || service.enabled ?
         "每次登录图形桌面时启动后台服务" : "请先配对手机并保存共享授权");
 
     gtk_widget_set_visible(ui.invitation, qr);
     gtk_widget_set_visible(ui.device, !qr);
     gtk_label_set_text(GTK_LABEL(ui.phone), paired ? "Android 手机" : ssh_mode ? "SSH 共享" : "连接手机");
-    gtk_label_set_text(GTK_LABEL(ui.phone_detail), in_call ?
+    gtk_label_set_text(GTK_LABEL(ui.phone_detail), path != PATH_IDLE ?
                        (checked(ui.allow) ? "已连接 · 可控制" : "已连接 · 仅查看") : paired ? "已配对" :
                        ssh_mode ? "通过加密隧道连接" : "尚未配对");
     gtk_widget_set_visible(ui.forget, paired);
     gtk_widget_set_sensitive(ui.forget, !busy && !host && !running);
     gtk_widget_set_visible(ui.guide, running && !host && !in_call);
     gtk_widget_set_visible(ui.share, !running || host || in_call);
-    gtk_widget_set_sensitive(ui.share, !stopping && (!busy || authorizing) && (checked_service || host));
+    gtk_widget_set_sensitive(ui.share, !stopping && (!busy || authorizing) && (checked_service || host) &&
+                             (!blocked || host || in_call));
     gtk_button_set_label(GTK_BUTTON(ui.share), stopping || action == SERVICE_DISCONNECT ? "正在结束…" :
         in_call ? "结束本次共享" :
         authorizing ? "取消授权" : offering ? "取消配对" : host ? "停止共享" :
@@ -142,6 +152,11 @@ static void render(void) {
                            !ssh_mode && can_restore && checked(ui.allow));
     gtk_widget_set_sensitive(ui.renew, editable);
     gtk_widget_set_sensitive(ui.remember, editable && !ssh_mode);
+    gtk_widget_set_visible(ui.direct_row, !ssh_mode);
+    gtk_widget_set_sensitive(ui.direct, editable && !stopping);
+    gtk_widget_set_tooltip_text(ui.direct_row, editable ?
+        "公共服务仍可协助建立直连。只有两端都关闭该选项，才允许中继转发。" :
+        "请先停止后台服务或临时共享，再更改直连设置。");
     gtk_widget_set_sensitive(ui.transport, editable);
     gtk_widget_set_sensitive(ui.relay, editable && !offering);
     gtk_widget_set_visible(ui.relay, route() == CUSTOM);
@@ -186,6 +201,22 @@ static void change_paste(void) {
             "已关闭中文兼容输入。");
 }
 
+static void change_direct(void) {
+    if (syncing) return;
+    if (paired && !pairing_set_relay(!checked(ui.direct))) {
+        read_pairing(FALSE);
+        message("无法保存连接设置，请先停止后台服务和其他共享。");
+    } else if (offering) {
+        // The transport policy must already be in force at the QR handshake.
+        refresh_offer = TRUE;
+        toggle_host();
+    } else {
+        message(checked(ui.direct) ? "仅允许直连。直连失败时不会转发桌面数据。" :
+                "若手机也关闭「仅 P2P 直连」，可通过中继传输加密画面和操作。");
+    }
+    render();
+}
+
 static gboolean confirm(const char *title, const char *detail, const char *accept) {
     GtkWidget *dialog = gtk_message_dialog_new(GTK_WINDOW(ui.window), GTK_DIALOG_MODAL,
         GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE, "%s", title);
@@ -202,6 +233,7 @@ static void forget_phone(void) {
     if (pairing_forget(TRUE)) {
         set_checked(ui.remember, FALSE);
         set_checked(ui.allow, FALSE);
+        set_checked(ui.direct, TRUE);
         message("已解除配对。点击「显示二维码」添加新手机。");
     } else message("无法解除配对，请先停止其他窗口的共享。");
     read_pairing(FALSE);
@@ -256,7 +288,7 @@ static void change_login(void) {
 static void service_changed(ServiceInfo next, gboolean failed) {
     gboolean initial = !checked_service;
     gboolean changed = next.running != service.running || next.failed != service.failed ||
-                       next.connected != service.connected;
+                       next.path != service.path;
     ServiceAction previous = action;
     service = next;
     checked_service = TRUE;
@@ -269,7 +301,9 @@ static void service_changed(ServiceInfo next, gboolean failed) {
         message(service.enabled ? "以后登录桌面时会自动启动服务。" : "已取消登录自启，当前服务状态不变。");
     } else if (!host && (initial || changed || previous != SERVICE_CHECK)) {
         if (service.failed) message(host_message(service.exit_code));
-        else if (service.running && service.connected) message("结束本次共享后，手机仍可重新连接。停止服务会阻止新的连接。");
+        else if (service.running && service.path == PATH_UNKNOWN)
+            message("当前路径尚未确认。如刚升级，请结束本次共享后重启后台服务。");
+        else if (service.running && service.path != PATH_IDLE) message("结束本次共享后，手机仍可重新连接。停止服务会阻止新的连接。");
         else if (service.running) message("停止服务后可调整共享权限或解除配对。");
         else if (paired) message("仅已配对的手机可以连接。临时共享会在关闭窗口时结束。");
         else message("默认仅查看。你可以在配对前开启远程控制。");
@@ -285,15 +319,18 @@ static void host_done(GObject *obj, GAsyncResult *result, gpointer data G_GNUC_U
     int code = exited ? g_subprocess_get_exit_status(child) : HOST_FAILED;
     gboolean granted = authorizing && !stopping && code == HOST_OK;
     gboolean transfer = handoff;
+    gboolean reoffer = refresh_offer;
     if (stopping) code = HOST_OK;
     g_clear_object(&host);
-    offering = stopping = handoff = authorizing = FALSE;
+    offering = stopping = handoff = authorizing = refresh_offer = FALSE;
+    temporary_path = PATH_IDLE;
     gtk_image_clear(GTK_IMAGE(ui.qr_image));
     gtk_widget_hide(ui.qr_image);
     if (closing) { gtk_main_quit(); return; }
     read_pairing(FALSE);
     render();
-    if (transfer) start_service();
+    if (reoffer && !paired && route() == AUTOMATIC) start_host(SHARE);
+    else if (transfer) start_service();
     else if (granted && can_restore) request_service(SERVICE_START);
     else {
         message(host_message(granted ? HOST_NO_RESTORE : code));
@@ -302,6 +339,7 @@ static void host_done(GObject *obj, GAsyncResult *result, gpointer data G_GNUC_U
 }
 
 static void mobile_status(const char *event) {
+    SessionPath path = session_path(event);
     if (g_str_has_prefix(event, "afar2|") || g_str_has_prefix(event, "afar3|")) {
         g_autoptr(GdkPixbuf) image = pairing_image(event);
         if (!image) {
@@ -323,12 +361,15 @@ static void mobile_status(const char *event) {
         can_restore = FALSE;
         set_checked(ui.remember, FALSE);
     } else if (!strcmp(event, "waiting")) {
+        temporary_path = PATH_IDLE;
         read_pairing(FALSE);
         message(checked(ui.remember) && !can_restore ? "本次可共享。下次连接需要重新授权。" :
                 "正在共享，等待已配对的手机连接。");
     } else if (!strcmp(event, "retrying")) {
+        temporary_path = PATH_IDLE;
         message("正在重新连接中继…");
-    } else if (!strcmp(event, "paired")) {
+    } else if (path != PATH_IDLE) {
+        temporary_path = path;
         gtk_image_clear(GTK_IMAGE(ui.qr_image));
         gtk_widget_hide(ui.qr_image);
         read_pairing(FALSE);
@@ -362,9 +403,13 @@ static void start_host(Launch mode) {
     const char *server = server_address();
     mobile = route() != SSH;
     offering = FALSE;
-    const char *args[6] = {path};
+    const char *args[7] = {path};
     int n = 1;
     if (mobile) {
+        if (route() == CUSTOM && checked(ui.direct)) {
+            message(host_message(HOST_DIRECT_ONLY));
+            return;
+        }
         if (!valid_relay(server)) {
             message("请输入中继地址，例如 relay.example.org:8443。");
             return;
@@ -377,6 +422,7 @@ static void start_host(Launch mode) {
         }
         args[n++] = "--relay";
         args[n++] = server;
+        if (!checked(ui.direct)) args[n++] = "--allow-relay";
         offering = !saved && route() == AUTOMATIC && mode == SHARE;
         if (offering) {
             args[n++] = "--offer";
@@ -398,7 +444,7 @@ static void start_host(Launch mode) {
 }
 
 static void toggle_host(void) {
-    if (service.running && service.connected && !host) {
+    if (service.running && service.path != PATH_IDLE && !host) {
         request_service(SERVICE_DISCONNECT);
         return;
     }
@@ -532,6 +578,7 @@ int main(int argc, char **argv) {
     g_signal_connect(ui.transport, "changed", G_CALLBACK(change_route), NULL);
     g_signal_connect(ui.allow, "notify::active", G_CALLBACK(change_access), NULL);
     g_signal_connect(ui.paste, "notify::active", G_CALLBACK(change_paste), NULL);
+    g_signal_connect(ui.direct, "notify::active", G_CALLBACK(change_direct), NULL);
     g_signal_connect(ui.renew, "clicked", G_CALLBACK(renew_keyboard), NULL);
     g_signal_connect(ui.forget, "clicked", G_CALLBACK(forget_phone), NULL);
     g_signal_connect(ui.share, "clicked", G_CALLBACK(toggle_host), NULL);
