@@ -15,7 +15,8 @@ endif
 net = custom_target('afarnet', output: 'libafarnet.a',
   input: ['network/Cargo.toml', 'network/Cargo.lock', 'network/src/lib.rs'],
   command: [find_program('network/build.sh'), 'linux', '@OUTPUT@'])
-host_deps = [dependency('libvncserver'), portal, dependency('libxxhash', version: '>=0.8'),
+xxhash = dependency('libxxhash', version: '>=0.8')
+host_deps = [dependency('libvncserver'), portal, xxhash,
   dependency('threads'), meson.get_compiler('c').find_library('m'),
   dependency('gstreamer-app-1.0'), dependency('gstreamer-video-1.0'),
   dependency('x11'), dependency('xtst'), dependency('openssl', version: '>=3'), dependency('libturbojpeg', version: '>=3')]
@@ -49,7 +50,7 @@ host_deps += [xkb, dependency('x11-xcb'), dependency('xkbcommon-x11')]
 input_sources = ['src/keyboard.c', 'src/wayland-input.c']
 computer_protocol = ['src/computers.c', 'src/pc-protocol.c']
 computer_sources = computer_protocol + ['src/pc-client.c', 'src/pc-server.c', 'src/pc-ssh.c']
-host = executable('afardesk-host', 'src/host.c', 'src/mobile.c', 'src/pairing.c', 'src/x11-paste.c', input_sources,
+host = executable('afardesk-host', 'src/host.c', 'src/mobile.c', 'src/frame-diff.c', 'src/pairing.c', 'src/x11-paste.c', input_sources,
   computer_sources,
   c_args: host_args + ei_args,
   link_with: net, link_args: host_link_args, dependencies: host_deps + [gtk], install: true)
@@ -89,6 +90,8 @@ permissions = executable('permission-test', 'tests/permissions.c', 'src/pairing.
 test('sharing-permissions', permissions)
 test('computer-permissions', executable('computer-test', 'tests/computers.c', computer_protocol,
   dependencies: dependency('gio-2.0')))
+test('frame-diff', executable('frame-diff-test', 'tests/frame-diff.c', 'src/frame-diff.c',
+  dependencies: [dependency('glib-2.0'), xxhash]))
 x11_capture = executable('x11-capture-test', 'tests/x11-capture.c',
   dependencies: [dependency('x11'), dependency('gstreamer-app-1.0')])
 test('x11-capture-release', find_program('python3'), args: ['-B', files('tests/virtual_display.py'), x11_capture])

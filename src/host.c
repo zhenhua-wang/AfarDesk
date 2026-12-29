@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "mobile.h"
 #include "computers.h"
+#include "frame-diff.h"
 #include "pairing.h"
 #include "x11-capture.h"
 #include "wayland-input.h"
@@ -16,6 +17,7 @@
 #include <libportal/portal.h>
 #include <linux/input-event-codes.h>
 #include <rfb/rfb.h>
+#include <rfb/rfbregion.h>
 #include <sys/random.h>
 #include <unistd.h>
 #include <arpa/inet.h>
@@ -46,6 +48,8 @@ static gboolean control, demo, offer, service, ending, authorize_only, renew_key
 static gboolean paste, allow_relay;
 static HostStatus failure;
 static gint64 deadline;
+static CaptureRate rate;
+static gint64 next_sample;
 
 static gboolean stop(gpointer unused G_GNUC_UNUSED) {
     g_main_loop_quit(loop);
@@ -70,6 +74,7 @@ static gboolean end_call(gpointer unused G_GNUC_UNUSED) {
 
 static void key(rfbBool down, rfbKeySym sym, rfbClientPtr client G_GNUC_UNUSED) {
     if (!control || !sym || sym > G_MAXINT) return;
+    capture_rate(&rate, session ? NULL : pipeline, g_get_monotonic_time(), TRUE);
     gpointer id = GUINT_TO_POINTER(sym);
     if (down) {
         if (g_hash_table_size(keys) >= 256) return;
@@ -112,6 +117,7 @@ static void move_pointer(int mask, double x, double y) {
 }
 
 static void pointer(int mask, int x, int y, rfbClientPtr client G_GNUC_UNUSED) {
+    capture_rate(&rate, session ? NULL : pipeline, g_get_monotonic_time(), TRUE);
     move_pointer(mask, CLAMP(x, 0, width - 1), CLAMP(y, 0, height - 1));
 }
 
@@ -176,6 +182,7 @@ static rfbBool authenticate(rfbClientPtr client, const char *response, int len) 
 
 static void release_input(rfbClientPtr client) {
     if (authenticated != client) return;
+    authenticated = NULL;
     g_main_loop_quit(loop);
     if (!control) return;
     GList *held = g_hash_table_get_keys(keys);
@@ -221,7 +228,8 @@ static gboolean start_viewer(int w, int h) {
     screen->newClientHook = accept_client;
     screen->kbdAddEvent = key;
     screen->ptrAddEvent = pointer;
-    screen->deferUpdateTime = 8;
+    // update() batches a complete capture before processing the network.
+    screen->deferUpdateTime = 0;
     screen->maxClientWait = 3000;
     screen->serverFormat.redShift = 16;
     screen->serverFormat.greenShift = 8;
@@ -234,25 +242,57 @@ static gboolean start_viewer(int w, int h) {
     return TRUE;
 }
 
-// Only copy changed tiles. LibVNCServer reads the buffer on this same thread.
-static void update(GstVideoFrame *frame) {
-    int stride = GST_VIDEO_FRAME_PLANE_STRIDE(frame, 0);
-    const char *pixels = GST_VIDEO_FRAME_PLANE_DATA(frame, 0);
-    for (int y = 0; y < screen->height; y += 64)
-        for (int x = 0; x < screen->width; x += 64) {
-            int rows = MIN(64, screen->height - y);
-            int cols = MIN(64, screen->width - x);
-            gboolean dirty = FALSE;
-            for (int i = y; i < y + rows; i++) {
-                char *dst = screen->frameBuffer + i * screen->paddedWidthInBytes + 4 * x;
-                const char *src = pixels + (gssize)i * stride + 4 * x;
-                if (memcmp(dst, src, 4 * cols)) {
-                    memcpy(dst, src, 4 * cols);
-                    dirty = TRUE;
-                }
-            }
-            if (dirty) rfbMarkRectAsModified(screen, x, y, x + cols, y + rows);
+// LibVNCServer reads the buffer on this same thread. Only copy from an
+// image the viewer has received, never from an outstanding update.
+static gboolean update(GstVideoFrame *frame) {
+    int pitch = screen->paddedWidthInBytes;
+    guint8 *desktop = (guint8 *)screen->frameBuffer;
+    Pixels pixels = {GST_VIDEO_FRAME_PLANE_DATA(frame, 0), width, height,
+                     GST_VIDEO_FRAME_PLANE_STRIDE(frame, 0)};
+    gboolean changed = FALSE;
+    if (authenticated && authenticated->useCopyRect && sraRgnEmpty(authenticated->modifiedRegion) &&
+        sraRgnEmpty(authenticated->copyRegion)) {
+        FrameRect r;
+        int dy = frame_scroll((Pixels){desktop, width, height, pitch}, pixels, &r);
+        if (dy) {
+            rfbDoCopyRect(screen, r.x, r.y + MAX(0, dy), r.x + r.width,
+                          r.y + r.height + MIN(0, dy), 0, dy);
+            changed = TRUE;
         }
+    }
+    // Skip unchanged scanlines. Coalesce adjacent dirty tiles into one
+    // rectangle, including any corrections to a scroll prediction.
+    for (int y = 0; y < height; y += BAND) {
+        guint8 dirty[FRAME_COLUMNS] = {0};
+        int end = MIN(y + BAND, height);
+        int blocks = 0;
+        for (int row = y; row < end; row++) {
+            guint8 *dst = desktop + row * pitch;
+            const guint8 *src = pixels.data + (gssize)row * pixels.stride;
+            if (!memcmp(dst, src, width * 4)) continue;
+            for (int x = 0; x < width; x += BLOCK) {
+                int bytes = MIN(BLOCK, width - x) * 4;
+                if (!memcmp(dst + 4 * x, src + 4 * x, bytes)) continue;
+                memcpy(dst + 4 * x, src + 4 * x, bytes);
+                blocks += !dirty[x / BLOCK];
+                dirty[x / BLOCK] = 1;
+            }
+        }
+        if (!blocks) continue;
+        changed = TRUE;
+        // Dense motion would otherwise produce hundreds of small updates.
+        if (blocks * BLOCK * 3 >= width * 2) {
+            rfbMarkRectAsModified(screen, 0, y, width, end);
+            continue;
+        }
+        for (int x = 0; x < width; x += BLOCK) {
+            if (!dirty[x / BLOCK]) continue;
+            int left = x;
+            while (x + BLOCK < width && dirty[x / BLOCK + 1]) x += BLOCK;
+            rfbMarkRectAsModified(screen, left, y, MIN(width, x + BLOCK), end);
+        }
+    }
+    return changed;
 }
 
 static gboolean tick(gpointer unused G_GNUC_UNUSED) {
@@ -260,12 +300,20 @@ static gboolean tick(gpointer unused G_GNUC_UNUSED) {
         if (g_get_monotonic_time() > deadline) return fail(HOST_CONTROL, "No pointer for the shared monitor");
         return G_SOURCE_CONTINUE;
     }
-    g_autoptr(GstSample) sample = gst_app_sink_try_pull_sample(sink, 0);
+    // Keep the last sent image as the reference while the viewer is busy.
+    // The one-buffer appsink will give us the newest frame on its next request.
+    if (authenticated && authenticated->state == RFB_NORMAL && sraRgnEmpty(authenticated->requestedRegion)) {
+        rfbProcessEvents(screen, 0);
+        if (!authenticated || sraRgnEmpty(authenticated->requestedRegion)) return G_SOURCE_CONTINUE;
+    }
+    gint64 now = g_get_monotonic_time();
+    g_autoptr(GstSample) sample = session && rate.idle && now < next_sample
+        ? NULL : gst_app_sink_try_pull_sample(sink, 0);
     if (sample) {
         GstVideoInfo info;
         GstVideoFrame frame;
         if (!gst_video_info_from_caps(&info, gst_sample_get_caps(sample)) ||
-            info.width > 16384 || info.height > 16384 ||
+            info.width > FRAME_MAX_SIDE || info.height > FRAME_MAX_SIDE ||
             info.width * info.height > 40000000)
             return fail(HOST_RESOLUTION, "Unsupported screen size");
         if (width && (info.width != width || info.height != height))
@@ -287,8 +335,10 @@ static gboolean tick(gpointer unused G_GNUC_UNUSED) {
         if (!screen && !start_viewer(width, height)) return FALSE;
         if (!gst_video_frame_map(&frame, &info, gst_sample_get_buffer(sample), GST_MAP_READ))
             return fail(HOST_CAPTURE, "Cannot read capture buffer");
-        update(&frame);
+        gboolean changed = update(&frame);
         gst_video_frame_unmap(&frame);
+        capture_rate(&rate, session ? NULL : pipeline, now, changed);
+        next_sample = now + G_TIME_SPAN_SECOND / 10;
     }
     if (screen) rfbProcessEvents(screen, 0);
     else if (!width && g_get_monotonic_time() > deadline) return fail(HOST_CAPTURE, "No frames received");
