@@ -120,7 +120,7 @@ For just a 64-bit ARM phone, install only the `aarch64-linux-android` target and
 
 ## Android controls
 
-The session opens in fullscreen. **Tap with two fingers or press Back** to show the toolbar. Tap **Full screen** to hide it again. The keyboard is hidden in view-only sessions.
+Each connection opens the desktop in landscape and full screen. **Tap with two fingers or press Back** to show the toolbar. You can switch to **Portrait** for the current session. Tap **Full screen** to hide the toolbar again. Disconnecting restores the phone’s usual rotation settings. The keyboard is hidden in view-only sessions.
 
 | Action | Gesture or button |
 | --- | --- |

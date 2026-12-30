@@ -197,6 +197,7 @@ public class MainActivity extends Activity {
                     if (session == link) {
                         if (!(page instanceof DesktopView)) {
                             hosts.connected(id);
+                            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
                             show(new DesktopView(ui, hosts.name(id), control ? link : null, pairing, route));
                         }
                         ((DesktopView) page).present(decoder.compose());
